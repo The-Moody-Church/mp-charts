@@ -1,7 +1,7 @@
 // @vitest-environment node
 //
-// Node, not jsdom: under jsdom, jose rejects the key it signs the JWT cookie
-// cache with (a cross-realm Uint8Array) and the callback 500s.
+// Node, not jsdom: under jsdom, jose rejects the key it signs or encrypts the
+// cookie cache with (a cross-realm Uint8Array) and the callback 500s.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { betterAuth } from "better-auth";
 
@@ -72,6 +72,9 @@ class CookieJar {
   }
   header() {
     return [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
+  }
+  value(pattern: RegExp) {
+    return [...this.cookies].find(([name]) => pattern.test(name))?.[1];
   }
   without(pattern: RegExp) {
     const copy = new CookieJar(this);
@@ -153,12 +156,46 @@ describe("session lifetime settings", () => {
     expect(auth.options.session).toMatchObject({
       expiresIn: SESSION_EXPIRES_IN_SECONDS,
       disableSessionRefresh: true,
-      cookieCache: { enabled: true, maxAge: SESSION_COOKIE_CACHE_MAX_AGE_SECONDS, strategy: "jwt", refreshCache: false },
+      cookieCache: { enabled: true, maxAge: SESSION_COOKIE_CACHE_MAX_AGE_SECONDS, strategy: "jwe", refreshCache: false },
     });
     const context = await auth.$context;
     // With no database better-auth defu-merges refreshCache: true UNDER our config.
     expect(context.sessionConfig.cookieRefreshCache).toBe(false);
     expect(context.sessionConfig.expiresIn).toBe(SESSION_EXPIRES_IN_SECONDS);
+  });
+});
+
+describe("session_data is encrypted (batch 7, audit N16)", () => {
+  const b64urlText = (segment: string) => Buffer.from(segment, "base64url").toString("latin1");
+
+  it("is a five-part dir/A256CBC-HS512 JWE whose parts reveal no MP identity", async () => {
+    const jar = await signIn(auth);
+    const value = decodeURIComponent(jar.value(/session_data/) ?? "");
+    const parts = value.split(".");
+    expect(parts).toHaveLength(5);
+    expect(JSON.parse(b64urlText(parts[0]))).toMatchObject({ alg: "dir", enc: "A256CBC-HS512" });
+    for (const part of parts) {
+      const text = b64urlText(part);
+      for (const secret of [SUB, "userGuid", "mpEmail", "ipAddress", "userAgent", "Clock"]) {
+        expect(text).not.toContain(secret);
+      }
+    }
+    // Still a working session.
+    expect(await getSession(auth, jar)).toBe(SUB);
+  });
+
+  it("a cookie minted by the old jwt build ends at once, not within the hour", async () => {
+    // The previous build, as after a deploy: same secret, its own (soon empty)
+    // store, only the strategy differs. Under jwt the new build would accept
+    // its session_data from the cookie alone for up to 1h; under jwe it does
+    // not decode, the store has no row, and the user signs in again at once.
+    const jwtBuild = betterAuth({
+      ...auth.options,
+      session: { ...auth.options.session, cookieCache: { ...auth.options.session!.cookieCache, strategy: "jwt" } },
+    });
+    const jar = await signIn(jwtBuild);
+    expect(await getSession(jwtBuild, new CookieJar(jar))).toBe(SUB);
+    expect(await getSession(auth, jar)).toBeNull();
   });
 });
 

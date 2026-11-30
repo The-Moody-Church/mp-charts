@@ -59,7 +59,7 @@ repo visibility, protection, scanning status, open alerts and advisory data.
 | N13 | `originOf` allows env-controlled CSP directive injection | LOW | **Fixed 2026-11-18** (batch 1): http(s) only, `[a-z0-9.-]` hostname; also `base-uri 'none'` |
 | N14 | `X-Powered-By`, live `/_next/image`, dev action-arg logging | LOW | **Fixed 2026-11-18** (batch 1): `poweredByHeader: false`, `images.unoptimized`, `logging.serverFunctions: false` |
 | N15 | Three CodeQL `js/log-injection` alerts open since 2026-08-07 | LOW | **Fixed**, confirmed 2026-11-18: no open `js/log-injection` alerts (#10/#11/#21 fixed 2026-10-21; #19-#25, #28 dismissed as false positives). The unrelated #37 (`js/incomplete-sanitization`, `dashboardService.core.test.ts:95`) is fixed in batch 4 with a full regex-metacharacter escape; confirm it closes on the next CodeQL run on main |
-| N16 | Cookie cache `jwt` (signed, readable) and `/get-session` returns token/IP/UA | LOW | Open — owner approved `jwe` + payload strip 2026-11-18 (batch 7, all four repos) |
+| N16 | Cookie cache `jwt` (signed, readable) and `/get-session` returns token/IP/UA | LOW | Fixed in mp-charts (batch 7, `security/batch7-session-cookie`, 2026-11-30): `jwe` + `withholdSessionFields`; sibling ports to follow |
 | N17 | id_token not signature-verified; no `exp`/`azp` check | LOW | Open — owner decided 2026-11-18 to port upstream's lazy verifier (all four repos) |
 | N18 | CI actions pinned by tag; no workflow-level `permissions`; `persist-credentials` default | LOW | Open |
 | N19 | `BETTER_AUTH_URL` / MP URL not validated at boot; localhost fallback | LOW | **Fixed 2026-11-18** (batch 2): `src/lib/env.ts` validates both under the secret guard's rule and `next build` exemption; no `NEXTAUTH_URL` or localhost fallback; the `!` reads in `client.ts` / `client-credentials.ts` are gone |
@@ -339,7 +339,7 @@ Upstream's own triage block was run against our tree. Results, with the fork's d
 | P2 `.env*` ignored, no tracked env, pre-commit env hook | ✓ / ✓ / ✗ | no hook here; push protection covers secrets |
 | P2 `settings.local.json` untracked | ✗ (tracked, benign) | N22 |
 | P3 12 h / no-slide / `refreshCache: false` / no account cookie / tokens stripped | ✓ done | #244 |
-| P3 `strategy: "jwe"`; session fields withheld | ✗ open | N16 |
+| P3 `strategy: "jwe"`; session fields withheld | ✓ batch 7 (mp-charts; siblings to follow) | N16 |
 | P4 shared instance; `id_token_hint`; no boot-time discovery | ✓ done | #244 / #238 |
 | P4 `endSessionEndpoint` | n/a | sign-out is hand-built (`buildEndSessionUrl`) |
 | P5 id_token verified; `exp`/`azp` | ✗ (posture) | N17 — playbook state C, needs a decision |

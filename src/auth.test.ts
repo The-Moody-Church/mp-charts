@@ -7,7 +7,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
  * These tests verify:
  * - MP user profile lookup during OAuth sign-in (getUserInfo callback)
  * - Auth helper functions (getMpUserId, getUserGuid, requireSession)
- * - customSession name splitting logic
  */
 
 // Create a mock for MPHelper that can be configured per test
@@ -99,53 +98,6 @@ describe('Auth - MP User Profile Lookup at Sign-In', () => {
     expect(records[0]).toBeUndefined();
   });
 
-});
-
-describe('Auth - customSession Name Splitting', () => {
-  it('should split full name into first and last', () => {
-    const user = { name: 'John Doe' };
-    const firstName = user.name?.split(' ')[0] || '';
-    const lastName = user.name?.split(' ').slice(1).join(' ') || '';
-
-    expect(firstName).toBe('John');
-    expect(lastName).toBe('Doe');
-  });
-
-  it('should handle single name (no last name)', () => {
-    const user = { name: 'John' };
-    const firstName = user.name?.split(' ')[0] || '';
-    const lastName = user.name?.split(' ').slice(1).join(' ') || '';
-
-    expect(firstName).toBe('John');
-    expect(lastName).toBe('');
-  });
-
-  it('should handle multiple-part last name', () => {
-    const user = { name: 'John van der Berg' };
-    const firstName = user.name?.split(' ')[0] || '';
-    const lastName = user.name?.split(' ').slice(1).join(' ') || '';
-
-    expect(firstName).toBe('John');
-    expect(lastName).toBe('van der Berg');
-  });
-
-  it('should handle empty name', () => {
-    const user = { name: '' };
-    const firstName = user.name?.split(' ')[0] || '';
-    const lastName = user.name?.split(' ').slice(1).join(' ') || '';
-
-    expect(firstName).toBe('');
-    expect(lastName).toBe('');
-  });
-
-  it('should handle undefined name', () => {
-    const user: { name?: string } = {};
-    const firstName = user.name?.split(' ')[0] || '';
-    const lastName = user.name?.split(' ').slice(1).join(' ') || '';
-
-    expect(firstName).toBe('');
-    expect(lastName).toBe('');
-  });
 });
 
 describe('Auth Helpers - getMpUserId', () => {

@@ -9,6 +9,8 @@ import {
   SYNTHETIC_EMAIL_DOMAIN,
   USERINFO_TIMEOUT_MS,
   auth,
+  WITHHELD_SESSION_FIELDS,
+  withholdSessionFields,
 } from "@/lib/auth";
 import type { GenericOAuthConfig } from "better-auth/plugins";
 import { MP_PROVIDER_ID } from "@/lib/auth-endsession";
@@ -585,5 +587,42 @@ describe("/sign-in/social idToken branch", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("withholdSessionFields (batch 7, audit N16)", () => {
+  it("withholds exactly token, ipAddress and userAgent", () => {
+    expect([...WITHHELD_SESSION_FIELDS]).toEqual(["token", "ipAddress", "userAgent"]);
+  });
+
+  it("removes exactly those keys and keeps every other one", () => {
+    const expiresAt = new Date("2026-11-30T20:00:00Z");
+    const session = {
+      id: "s1",
+      userId: "u1",
+      expiresAt,
+      createdAt: expiresAt,
+      updatedAt: expiresAt,
+      token: "raw-token",
+      ipAddress: "203.0.113.7",
+      userAgent: "Mozilla/5.0",
+    };
+    expect(withholdSessionFields(session)).toEqual({
+      id: "s1",
+      userId: "u1",
+      expiresAt,
+      createdAt: expiresAt,
+      updatedAt: expiresAt,
+    });
+  });
+
+  it("does not mutate its input", () => {
+    const session = { id: "s1", token: "t", ipAddress: "ip", userAgent: "ua" };
+    withholdSessionFields(session);
+    expect(session).toEqual({ id: "s1", token: "t", ipAddress: "ip", userAgent: "ua" });
+  });
+
+  it("tolerates a session that lacks them", () => {
+    expect(withholdSessionFields({ id: "s1", ipAddress: null })).toEqual({ id: "s1" });
   });
 });

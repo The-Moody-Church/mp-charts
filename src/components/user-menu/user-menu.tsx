@@ -20,7 +20,7 @@ import { handleSignOut } from "./actions";
  * `handleSignOut` needs the session to find the user's ID token for
  * `id_token_hint`. Until 2026-09-29 each Next bundle layer had its own auth
  * instance, so the server action could read the session only from the
- * one-hour JWT cookie cache (`session_data`) and this refresh was what kept
+ * one-hour cookie cache (`session_data`) and this refresh was what kept
  * the hint after an idle hour. `src/lib/auth.ts` now shares one instance per
  * process (`sharedInstance`), so the action reads the same store as
  * `GET /api/auth/get-session` and finds the session with or without a fresh

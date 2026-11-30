@@ -420,14 +420,15 @@ Why this matters concretely: `POST /update-user` takes a body of `z.record(z.str
 
 ## Better Auth Sessions — MANDATORY
 
-There is no database: the signed `session_token` + `session_data` cookies are the session, backed by an in-memory store that sign-out can delete from but that cannot recall a copied cookie. These settings in `src/lib/auth.ts` put a hard ceiling on any session's life. **Do not remove or "tidy" any of them** — each is pinned by `src/lib/auth.session-lifetime.test.ts` or `src/lib/auth.shared-instance.test.ts`.
+There is no database: the signed `session_token` + encrypted `session_data` cookies are the session, backed by an in-memory store that sign-out can delete from but that cannot recall a copied cookie. These settings in `src/lib/auth.ts` put a hard ceiling on any session's life. **Do not remove or "tidy" any of them** — each is pinned by `src/lib/auth.session-lifetime.test.ts` or `src/lib/auth.shared-instance.test.ts`.
 
 | Setting | Why |
 |---|---|
 | `auth = sharedInstance(Symbol.for("tmc.auth"), createAuth)` | Next loads `auth.ts` once per bundle layer. With a `betterAuth()` per copy, the OAuth callback stored the session in the route handler's store and sign-out deleted it from the server action's, empty one. One instance per process fixes sign-out and lets server components/actions see the session after the cookie cache lapses |
 | `session.expiresIn: 12h` | `expiresAt` is fixed at sign-in; nothing outlives it. better-auth's default is 7 days. Matches the id-token store's 12h TTL |
 | `session.disableSessionRefresh: true` | Otherwise the store slides `expiresAt` forward once a day |
-| `cookieCache: { maxAge: 1h, strategy: "jwt", refreshCache: false }` | `refreshCache: false` **must be explicit** — with no database better-auth merges `true` under our config, which re-signs `session_data` from the cookie alone. With `false`, a cookie with no live row behind it dies within 1h |
+| `cookieCache: { maxAge: 1h, strategy: "jwe", refreshCache: false }` | `refreshCache: false` **must be explicit** — with no database better-auth merges `true` under our config, which re-signs `session_data` from the cookie alone. With `false`, a cookie with no live row behind it dies within 1h. `jwe` (batch 7, N16) encrypts `session_data` (`dir` + `A256CBC-HS512`, keyed from `BETTER_AUTH_SECRET`); with `jwt` its payload, real MP email, userGuid, IP, user agent and session token included, was readable base64 to anything that sees Cookie headers. Changing the strategy signs everyone out once |
+| `customSession` returns `withholdSessionFields(session)` | `token`, `ipAddress` and `userAgent` (`WITHHELD_SESSION_FIELDS`) never reach page JS (`/get-session`, every path) or server code (`auth.api.getSession`). Nothing reads them; `token` would become a bearer credential the day a `bearer` plugin is added. `route.flow.test.ts` pins the cache, store and in-process paths |
 
 What users see: they go back through sign-in at least every 12h, and within 1h of every deploy or restart (a silent redirect while their MP session is alive).
 
