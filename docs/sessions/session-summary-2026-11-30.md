@@ -62,5 +62,14 @@ Approved; merged and deployed the same day.
 ## Next
 
 1. ~~PR, soak~~ done (#330).
-2. Port to event-manager, mp-senior-care, music-db (all use `strategy: "jwt"`), soak, deploy.
+2. ~~Port to the siblings~~ done: event-manager #100, mp-senior-care #263, music-tools #216. Same code, tests and mutants; soaked together on `:dev` (18:22 UTC; owner signed in, checked the cookie, `/get-session` and sign-out in each; no `id_token_hint omitted`), merged and deployed 2026-11-30.
 3. Then batch 8 (401 refresh-and-retry, no negative cache, delete dead user-token mode), N17 lazy verifier, 9, 10.
+
+## `/deploy` fix (all four repos, local-only command files)
+
+The mp-charts deploy of #330 first restarted onto the batch 6 `:latest` (17:17-17:20 UTC): `/deploy` step 1 ran
+`gh run list --branch main --limit 1`, which returned the CodeQL run, not the Docker build, so the deploy went ahead
+before the new image was pushed. Step 1 of `/deploy` and `/deploy-main` in mp-charts, event-manager, mp-senior-care
+and music-db now finds the "Build, Scan, and Push Docker Image" run for `main`'s HEAD SHA and, before any restart,
+pulls the tag and requires its `org.opencontainers.image.revision` label to equal that SHA. Those command files are
+git-ignored on purpose (they name hosts), so the change is local only. The sibling deploys used the new step.
