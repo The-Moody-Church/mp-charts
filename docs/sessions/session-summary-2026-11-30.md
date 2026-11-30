@@ -7,7 +7,7 @@ four Better Auth apps (TMC1 containers up since ~2026-11-21). Next: **batch 7, t
 owner-approved 2026-11-18 ("yes to both, `jwe` and stripping token/ipAddress/userAgent; its own PR, mirrored to all
 four, pins and docs in the same commit, soaked on `:dev`").
 
-## Batch 7 — session cookie (N16, upstream f2af96d) — IN PROGRESS
+## Batch 7 — session cookie (N16, upstream f2af96d) — COMPLETED (#330)
 
 Branch `security/batch7-session-cookie`.
 
@@ -46,9 +46,21 @@ CLAUDE.md session-lifetime bullet, `security.md` Better Auth Sessions table (+ a
 2026-10-10 N16 rows, `upstream-sync-log.md` f2af96d row, `docs/OAUTH_LOGOUT_SETUP.md` (historical `jwt` note),
 user-menu comment. `status.md` pruned to 7 days (its stale batch 6 row, "not yet soaked or ported", corrected).
 
+## Soak (`:dev`, 2026-11-30 16:29 UTC, `203a488`)
+
+Rollback pin: the pre-soak `:latest` digest `sha256:469ccf57…`. Cold warm 4/4 on attempt 1 (34.5 s); `/` 307,
+`/signin` 200; no `[auth]`/`[env]`/error lines. Owner checks:
+1. Pre-swap tab: unclear whether it was signed in (covered by the jwt-build test).
+2. Dashboard, contact lookup, a journey/compliance page: fine.
+3. `__Secure-better-auth.session_data` header `{"alg":"dir","enc":"A256CBC-HS512","kid":…}`, five parts (empty
+   encrypted-key part, as `dir` gives).
+4. `/api/auth/get-session`: no `token`, `ipAddress`, `userAgent`; user fields intact.
+5. Sign-out and back in: landed on the app; no `id_token_hint omitted` in the log.
+
+Approved; merged and deployed the same day.
+
 ## Next
 
-1. PR, then `:dev` soak: a fresh sign-in, browse, sign-out back to the app (`id_token_hint` still sent), and confirm
-   an existing session is asked to sign in once after the swap.
+1. ~~PR, soak~~ done (#330).
 2. Port to event-manager, mp-senior-care, music-db (all use `strategy: "jwt"`), soak, deploy.
 3. Then batch 8 (401 refresh-and-retry, no negative cache, delete dead user-token mode), N17 lazy verifier, 9, 10.
