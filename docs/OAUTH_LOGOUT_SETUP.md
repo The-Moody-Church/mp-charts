@@ -39,7 +39,7 @@ URI against that client's registered list.
 
 **2. The first attempt to send it did not work, silently.** It read the token
 back from the account record with `findAccountByUserId`, which returns nothing
-here. `session.cookieCache.strategy: "jwt"` means the session rides in the
+here. The cookie cache (`session.cookieCache`, then `strategy: "jwt"`; `"jwe"` since batch 7) means the session rides in the
 cookie and never touches a store, so the session looks healthy; and with no
 `database` configured, accounts live in an in-memory adapter belonging to
 whichever module instance created it. Sign-in runs in a route handler,

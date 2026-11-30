@@ -430,7 +430,7 @@ export function stripUserOAuthTokens<T extends object>(account: T): T {
 /**
  * Session lifetime (upstream MPNext fd7fc4a, measured on our build 2026-09-29).
  *
- * There is no database: the signed `session_token` + `session_data` cookies
+ * There is no database: the signed `session_token` + encrypted `session_data` cookies
  * ARE the session, backed only by the in-memory adapter of the one shared
  * `auth` instance below. Sign-out can delete that row, but it cannot recall a
  * cookie pair someone already copied, so these settings put a hard ceiling on
@@ -455,6 +455,18 @@ export function stripUserOAuthTokens<T extends object>(account: T): T {
  *   after it was minted; after that `/get-session` asks the store, which
  *   re-mints only if the row still exists.
  *
+ * - `cookieCache.strategy: "jwe"` (batch 7, audit N16, upstream f2af96d) —
+ *   `session_data` is encrypted (`dir` + `A256CBC-HS512`, key derived from
+ *   BETTER_AUTH_SECRET; node_modules/better-auth/dist/cookies/index.mjs and
+ *   dist/crypto/jwt.mjs), not just signed. With `"jwt"` its payload was
+ *   readable base64: the real MP email, name, userGuid, IP, user agent and the
+ *   raw session token, in plaintext to anything that sees Cookie headers (proxy
+ *   or APM logs, HAR files, extensions). `jwe` is better-auth's own stateless
+ *   default, which our old explicit `"jwt"` overrode. Changing the strategy
+ *   makes every existing `session_data` undecodable, so the first deploy (and
+ *   a rollback) signs everyone out once, on their next request; that is
+ *   silent while their MP session is alive, like any deploy.
+ *
  * What users see: a session is re-checked against the store at least hourly
  * and ends 12h after sign-in however active it is; the next page load then
  * goes back through MP sign-in, which is silent while their MP session is
@@ -466,6 +478,32 @@ export function stripUserOAuthTokens<T extends object>(account: T): T {
  */
 export const SESSION_EXPIRES_IN_SECONDS = 12 * 60 * 60;
 export const SESSION_COOKIE_CACHE_MAX_AGE_SECONDS = 60 * 60;
+
+/**
+ * Session-row fields the `customSession` plugin withholds from `/get-session`
+ * and from server-side `auth.api.getSession` (batch 7, audit N16, upstream
+ * MPNext f2af96d). Nothing in src/ reads them, and each is more than a page
+ * needs:
+ * - `token`: the raw session token. Useless without the cookie's HMAC today,
+ *   but a bearer credential the day a `bearer` plugin is added, which would
+ *   make the cookie's HttpOnly flag moot.
+ * - `ipAddress`, `userAgent`: request metadata better-auth records at sign-in.
+ *
+ * better-auth still keeps them on the in-memory row and inside the encrypted
+ * `session_data` cookie; this only stops them being handed out. Sign-out is
+ * unaffected: `handleSignOut` keys the id_token lookup on the user, and
+ * `auth.api.signOut` reads the cookie.
+ */
+export const WITHHELD_SESSION_FIELDS = ["token", "ipAddress", "userAgent"] as const;
+
+type WithheldSessionField = (typeof WITHHELD_SESSION_FIELDS)[number];
+
+/** A copy of `session` without `WITHHELD_SESSION_FIELDS`; the input is not mutated. */
+export function withholdSessionFields<S extends object>(session: S): Omit<S, WithheldSessionField> {
+  const copy = { ...session } as Record<string, unknown>;
+  for (const field of WITHHELD_SESSION_FIELDS) delete copy[field];
+  return copy as Omit<S, WithheldSessionField>;
+}
 
 /**
  * Client-IP source for better-auth's rate limiter (upstream MPNext 0f61f54).
@@ -672,7 +710,7 @@ function createAuth() {
       cookieCache: {
         enabled: true,
         maxAge: SESSION_COOKIE_CACHE_MAX_AGE_SECONDS,
-        strategy: "jwt",
+        strategy: "jwe",
         refreshCache: false,
       },
     },
@@ -816,16 +854,14 @@ function createAuth() {
           },
         ],
       }),
-      customSession(async ({ user, session }) => {
-        return {
-          user: {
-            ...user,
-            firstName: user.name?.split(" ")[0] || "",
-            lastName: user.name?.split(" ").slice(1).join(" ") || "",
-          },
-          session,
-        };
-      }),
+      // Strips WITHHELD_SESSION_FIELDS from every session this app hands out:
+      // the HTTP `/get-session` (fresh, cookie-cache and store paths) and
+      // in-process `auth.api.getSession`. It used to add `firstName`/`lastName`
+      // split from `name`; nothing read them, so they went (upstream f2af96d).
+      customSession(async ({ user, session }) => ({
+        user,
+        session: withholdSessionFields(session),
+      })),
       nextCookies(),
     ],
   });

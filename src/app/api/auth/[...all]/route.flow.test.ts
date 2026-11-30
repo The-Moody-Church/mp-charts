@@ -1,7 +1,7 @@
 // @vitest-environment node
 //
 // Node, not the repo's default jsdom: under jsdom, jose rejects the key it signs
-// the JWT cookie cache with (a cross-realm Uint8Array) and the callback 500s.
+// or encrypts the cookie cache with (a cross-realm Uint8Array) and the callback 500s.
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
@@ -74,6 +74,13 @@ vi.mock("@/lib/providers/ministry-platform", () => ({
 
 import { GET, POST } from "./route";
 import { takeIdToken, __resetIdTokenStore } from "@/lib/id-token-store";
+import { auth, WITHHELD_SESSION_FIELDS } from "@/lib/auth";
+
+/** The session object page JS receives must carry none of the withheld row fields (batch 7, N16). */
+function expectNoWithheldFields(session: Record<string, unknown>) {
+  expect(session).toMatchObject({ expiresAt: expect.anything(), userId: expect.any(String) });
+  for (const field of WITHHELD_SESSION_FIELDS) expect(session).not.toHaveProperty(field);
+}
 
 const cookiesOf = (r: Response) =>
   r.headers
@@ -131,6 +138,11 @@ describe("better-auth 1.7 sign-in, end to end through the real route", () => {
       mpUserId: 42,
       mpContactId: 99,
     });
+    // The cookie-cache path (session_data is present) withholds token/ipAddress/userAgent.
+    expectNoWithheldFields(session.session);
+    // The removed name split is gone too.
+    expect(session.user).not.toHaveProperty("firstName");
+    expect(session.user).not.toHaveProperty("lastName");
     // The ID token is kept for sign-out's id_token_hint.
     expect(takeIdToken(SUB)).toBe(`h.${Buffer.from(JSON.stringify({ sub: SUB })).toString("base64url")}.s`);
   });
@@ -153,7 +165,14 @@ describe("better-auth 1.7 sign-in, end to end through the real route", () => {
     const res = await GET(new NextRequest(`${ORIGIN}/api/auth/get-session`, { headers: { cookie: tokenOnly } }));
 
     expect(res.status).toBe(200);
-    expect((await res.json()).user).toMatchObject({ userGuid: SUB });
+    const body = await res.json();
+    expect(body.user).toMatchObject({ userGuid: SUB });
+    // The store path withholds them too.
+    expectNoWithheldFields(body.session);
+    // So does in-process auth.api.getSession, which server components and actions use.
+    const inProcess = await auth.api.getSession({ headers: new Headers({ cookie: tokenOnly }) });
+    expect(inProcess?.user).toMatchObject({ userGuid: SUB });
+    expectNoWithheldFields(inProcess!.session as unknown as Record<string, unknown>);
     const reissued = res.headers.getSetCookie().find((c) => c.split("=")[0].endsWith("session_data"));
     expect(reissued).toBeDefined();
     expect(reissued).toMatch(/Max-Age=3600/i);
