@@ -74,7 +74,7 @@ and music-db now finds the "Build, Scan, and Push Docker Image" run for `main`'s
 pulls the tag and requires its `org.opencontainers.image.revision` label to equal that SHA. Those command files are
 git-ignored on purpose (they name hosts), so the change is local only. The sibling deploys used the new step.
 
-## better-auth 1.7.18 → 1.7.29 — IN PROGRESS
+## better-auth 1.7.18 → 1.7.29 — COMPLETED (#331)
 
 Branch `deps/better-auth-1.7.29`, replacing Dependabot #312 (1.7.27, opened 2026-11-18, before batch 7; a bot PR
 also builds no `:dev` image to soak). Lockfile only: `>=1.7.18 <1.8.0` stays (restored after `npm install` rewrote it
@@ -91,3 +91,6 @@ to `^1.7.29`); better-call 1.4.5 → 1.4.6 comes with it.
 - **Checks:** tsc, lint, 2463 tests, audit gate (0), `npm run build` + `check:standalone` pass.
 
 Next: PR, soak on `:dev` (sign in, `/get-session`, sign out), then the same bump in the three siblings, soaked together.
+
+Soaked on `:dev` 2026-11-30 (03:10-03:23 UTC 12-01) together with the other three: warm-up and `/signin` fine, owner
+confirmed sign-in, no `[auth]`/`[env]` lines, no `id_token_hint omitted`. Approved; merged and deployed.
