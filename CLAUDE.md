@@ -23,7 +23,7 @@ exactly **two** places, and they must move together:
 - **`.nvmrc`** (`24`) — read by CI via `node-version-file` in both workflows
   (`docker-build-push.yml`, `audit-nightly.yml`), and by any local version manager
 - **the four `FROM node:24.x.y-alpine` lines** — `Dockerfile` (deps/builder/runner) + `Dockerfile.dev`.
-  Pinned to a Node patch release (`node:24.22.2-alpine`), not the floating `node:24-alpine`, since
+  Pinned to a Node patch release (`node:24.22.3-alpine`), not the floating `node:24-alpine`, since
   2026-11-09 (#217): the floating tag left the shipped Node patch level to whatever Docker Hub served at
   build time, and gave Dependabot nothing to propose. Dependabot's `docker` updates now open a PR for each
   Node 24 patch release (about two a month). Not digest-pinned on purpose: the runner stage's
