@@ -94,3 +94,14 @@ Next: PR, soak on `:dev` (sign in, `/get-session`, sign out), then the same bump
 
 Soaked on `:dev` 2026-11-30 (03:10-03:23 UTC 12-01) together with the other three: warm-up and `/signin` fine, owner
 confirmed sign-in, no `[auth]`/`[env]` lines, no `id_token_hint omitted`. Approved; merged and deployed.
+
+## Dependency groups (replaces Dependabot #329, #328, #316, #313) — IN PROGRESS
+
+Branch `deps/minor-patch-2026-11-30`: every open Dependabot npm PR in one change, at the newest version any of the four
+repos was offered, so all four match. Specs move to `^<new>` as Dependabot would; better-auth's bounded range is untouched.
+next 16.4.6 (maintenance; the November advisories were fixed in 16.4.5), lucide-react 1.82.0, @hookform/resolvers 7.0.9,
+react-hook-form 7.92.0, tailwind-merge 3.7.1, vitest + @vitest/coverage-v8 5.1.2, jsdom 31.0.1 (tests only),
+eslint-config-next 16.4.6, postcss 8.5.34, autoprefixer 10.7.1, @vitejs/plugin-react 6.3.0, @types/node 24.19.4 (still
+the runtime major), @types/react 19.3.3, @inquirer/prompts 8.8.1, @playwright/test 1.65.1 where present, recharts 3.11.0
+where present; cross-spawn 7.1.2 (lockfile, dev-only; GHSA-ghv9-86vm-4v8m is Windows batch-file spawning). tsc, lint,
+full tests, audit gate, build + `check:standalone` pass. Next: soak on `:dev` after the Node bump, merge and deploy.
