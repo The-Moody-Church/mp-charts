@@ -94,3 +94,10 @@ Next: PR, soak on `:dev` (sign in, `/get-session`, sign out), then the same bump
 
 Soaked on `:dev` 2026-11-30 (03:10-03:23 UTC 12-01) together with the other three: warm-up and `/signin` fine, owner
 confirmed sign-in, no `[auth]`/`[env]` lines, no `id_token_hint omitted`. Approved; merged and deployed.
+
+## Node base image 24.22.2 → 24.22.3 — IN PROGRESS
+
+Branch `chore/node-24.22.3`, replacing Dependabot #311. 24.22.3 is a Node security release (2026-11-10). Every
+`FROM node:…-alpine` line moves together, plus the docs that name the pinned tag; `scripts/node-base-image.test.ts`
+passes. 24.23.0 (minor, released 2026-11-30) is not taken yet. Next: CI (Docker build + Trivy), soak on `:dev` in all
+four together, merge and deploy.
