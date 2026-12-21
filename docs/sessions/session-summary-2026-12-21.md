@@ -1,6 +1,6 @@
 # Session summary — 2026-12-21
 
-## Dependencies + Next security batch + Node 24.24.0 — IN PROGRESS
+## Dependencies + Next security batch + Node 24.24.0 — COMPLETED (#348)
 
 Branch `deps/2026-12-21`, the same change in mp-charts, event-manager, mp-senior-care and music-tools, soaked together.
 Replaces Dependabot #347, #346, #345, #341, #340, #336 (its group PR proposed next 16.5.1, which is not patched).
@@ -18,4 +18,4 @@ installed); compact cookie-cache parsing is stricter (we use `jwe`); the browser
 on setup (SessionGuard's polling; exercised by the soak).
 
 Checks: tsc, lint, full tests (incl. `node-base-image.test.ts`), audit gate (0 violations), build + `check:standalone` pass.
-Next: soak on `:dev` in all four, then merge and deploy.
+Soaked on `:dev` in all four together 2026-12-21 (`node -v` v24.24.0, warm-up on attempt 1, no `[auth]`/`[env]`/error lines); owner approved, merged and deployed.
