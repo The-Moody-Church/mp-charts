@@ -208,7 +208,7 @@ route importing a `__mocks__` file all bundled picomatch into a server chunk). T
   shipped `.next/server` chunk, read from the chunk's source map. Exit 1 names the node and where it was
   seen; exit 2 (could not verify) for a missing standalone dir, a server chunk without a source map (Next
   writes them by default; turning them off fails this step), a map source it cannot place, or a lockfile
-  out of sync. Two notices, not failures: a lone `package.json` of an unshipped node (Next's trace records
+  out of sync. Generated data manifests outside `chunks/` have no map and are exempt (`isDataManifest`): a plain `globalThis.__X =`/`self.__X =` assignment with no `require(`/`import(`, or, since Next 16.5 (2026-12-21), an IIFE of `const` lines ending in `(globalThis.__RSC_MANIFEST ??= {})["<route>"] = m;` whose code outside string literals names nothing that loads or reaches code; any other shape fails closed (exit 2). Two notices, not failures: a lone `package.json` of an unshipped node (Next's trace records
   `node_modules/semver/package.json` while resolving sharp's own semver: metadata, no code), and bundled
   source names that a package's own source map invented (lucide-react's maps name `../shared/src`), which
   fail only if they name a package outside the shipped graph. Client chunks (`.next/static`) run in the
