@@ -57,19 +57,41 @@ export const EXIT_UNVERIFIED = 2;
 const NODE_MODULES = "node_modules";
 
 /**
+ * Next 16.5's form of a client-reference manifest: an IIFE whose body is only
+ * `const` lines (deduplicated path strings and small builder arrows), ending
+ * in `(globalThis.__RSC_MANIFEST ??= {})["<route>"] = m;`.
+ */
+const IIFE_DATA_MANIFEST =
+  /^\(\(\) => \{\n([\s\S]*)\n\(globalThis\.__[A-Z_]+ \?\?= \{\}\)\["(?:[^"\\\n]|\\.)*"\] = m;\n\}\)\(\);\s*$/;
+/** Anything in an IIFE manifest's code (strings removed) that could load or reach code. */
+const IIFE_FORBIDDEN =
+  /\b(?:require|import|eval|Function|globalThis|self|window|process|module|exports|this|fetch|__turbopack\w*|__webpack\w*)\b/;
+
+/** @param {string} content */
+function isIifeDataManifest(content) {
+  const match = IIFE_DATA_MANIFEST.exec(content);
+  if (!match) return false;
+  const body = match[1];
+  if (!body.split("\n").every((line) => line.startsWith("const "))) return false;
+  return !IIFE_FORBIDDEN.test(body.replace(/"(?:[^"\\\n]|\\.)*"/g, '""'));
+}
+
+/**
  * True for the generated server files that carry data, not modules, and so
  * have no source map: `*manifest.js` outside chunks/ (build, font, RSC and
  * client-reference manifests), which only assign a global and load nothing.
+ * Two shapes: a plain `globalThis.__X = …` / `self.__X = …` assignment, and
+ * (since Next 16.5) the IIFE above, accepted only when its code outside
+ * string literals names nothing that could load or reach other code.
  * @param {string} path posix path inside the build (".next/server/...")
  * @param {string} content
  */
 export function isDataManifest(path, content) {
-  return (
-    !path.includes("/chunks/") &&
-    /(^|[/_-])[a-z-]*manifest\.js$/.test(path) &&
-    /^(globalThis|self)\.__[A-Z_]+\s*=/.test(content) &&
-    !/\brequire\s*\(|\bimport\s*\(/.test(content)
-  );
+  if (path.includes("/chunks/") || !/(^|[/_-])[a-z-]*manifest\.js$/.test(path)) return false;
+  if (/^(globalThis|self)\.__[A-Z_]+\s*=/.test(content)) {
+    return !/\brequire\s*\(|\bimport\s*\(/.test(content);
+  }
+  return isIifeDataManifest(content);
 }
 
 /**

@@ -162,6 +162,39 @@ describe("isDataManifest", () => {
     expect(isDataManifest(".next/server/a-manifest.js", 'globalThis.__X = import("pm")')).toBe(false);
     expect(isDataManifest(".next/server/a-manifest.js", "module.exports = {}")).toBe(false);
   });
+
+  // Next 16.5 writes client-reference manifests as an IIFE (shapes copied from a real build).
+  const iife = (body: string, key = "/(web)/page") =>
+    `(() => {\n${body}\n(globalThis.__RSC_MANIFEST ??= {})[${JSON.stringify(key)}] = m;\n})();\n`;
+  const path = ".next/server/app/(web)/page_client-reference-manifest.js";
+
+  it("accepts Next 16.5's IIFE client-reference manifests", () => {
+    expect(isDataManifest(path, iife(
+      'const e = (id, chunks, async = false) => ({ id, name: "*", chunks, async }), n = (id, chunks, async) => ({ "*": e(id, chunks, async) });\n' +
+      'const m = {"moduleLoading":{"prefix":""},"clientModules":{},"entryJSFiles":{}};',
+    ))).toBe(true);
+    expect(isDataManifest(path, iife(
+      'const p0 = "server/chunks/ssr/";\n' +
+      'const s = ["/_next/static/chunks/3h58bb0jsdkd8.js",p0+"node_modules_next_dist_esm_13zippjzu9gvj._.js"];\n' +
+      'const l = [[s[0]],[s[1]]];\n' +
+      'const m = {"entryCSSFiles":{"[project]/src/app/global-error":l[0]},"entryJSFiles":{"[project]/src/app/global-error":[s[1]]}};',
+    ))).toBe(true);
+    // A forbidden word inside a string literal is data, not code.
+    expect(isDataManifest(path, iife('const m = {"[project]/src/app/import/require(x)/page":["globalThis"]};'))).toBe(true);
+  });
+
+  it("refuses an IIFE manifest whose code could load or reach anything", () => {
+    for (const code of [
+      'require("pm")', 'import("pm")', 'eval("1")', 'Function("x")()', "globalThis.x", "self.x",
+      "process.env", "module.exports", "this", 'fetch("u")', "__turbopack_context__.r(1)", "__webpack_require__(1)",
+    ]) {
+      expect(isDataManifest(path, iife(`const x = ${code};\nconst m = {};`)), code).toBe(false);
+    }
+    expect(isDataManifest(path, iife('doSomething();\nconst m = {};')), "non-const statement").toBe(false);
+    expect(isDataManifest(path, iife("const m = {};").replace("= m;", "= n;")), "assigns another binding").toBe(false);
+    expect(isDataManifest(path, iife("const m = {};") + "require('pm');\n"), "code after the IIFE").toBe(false);
+    expect(isDataManifest(".next/server/chunks/ssr/x_manifest.js", iife("const m = {};")), "inside chunks/").toBe(false);
+  });
 });
 
 describe("checkShippedFiles", () => {
