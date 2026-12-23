@@ -27,6 +27,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  # ghcr.io requires a lowercase namespace
+  IMAGE: ghcr.io/the-moody-church/mp-charts
+
 jobs:
   security-lint:
     runs-on: ubuntu-latest
@@ -169,14 +173,30 @@ jobs:
           vuln-type: 'os,library'
           severity: 'CRITICAL,HIGH'
 
-  # Registry login + push. This is the only part that needs secrets
-  # (GITLAB_DEPLOY_USERNAME / GITLAB_DEPLOY_TOKEN and the stable
-  # NEXT_SERVER_ACTIONS_ENCRYPTION_KEY), and Dependabot runs cannot read
-  # repository secrets, so the actor gate stays here and ONLY here.
+  # Registry login + push to GitHub Container Registry (ghcr.io). This is the
+  # only job with a token that can write (`packages: write`, granted below and
+  # nowhere else; the repository default is read-only) and the only one that
+  # reads a repository secret (the stable NEXT_SERVER_ACTIONS_ENCRYPTION_KEY).
+  # The registry login is the workflow's own GITHUB_TOKEN, so there is no
+  # registry credential to store or to expire. Dependabot runs get a read-only
+  # token and cannot read repository secrets, so the actor gate stays here and
+  # ONLY here.
+  #
+  # This repository is PUBLIC and a fork. The workflow starts on `push` only,
+  # so a pull request from someone else's fork never starts it here: their code
+  # never runs with this token or this secret. A push inside their fork runs
+  # there, with the fork's own token (no access to this organisation's
+  # packages) and without this repository's secrets, and stops at the "Require"
+  # step. Do NOT add a `pull_request_target` or `workflow_run` trigger: both
+  # run with this repository's write token and secrets.
+  # src/server-actions-key-wiring.test.ts pins the trigger and the permissions.
   build-scan-and-push:
     needs: verify
     if: github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -206,12 +226,103 @@ jobs:
             exit 1
           fi
 
-      - name: Login to GitLab Container Registry
+      - name: Login to GitHub Container Registry
         uses: docker/login-action@v4
         with:
-          registry: registry.gitlab.com
-          username: ${{ secrets.GITLAB_DEPLOY_USERNAME }}
-          password: ${{ secrets.GITLAB_DEPLOY_TOKEN }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Refuse a publicly pullable package
+        # The image carries the Server Actions key (DOCKER.md, "Exposure"), and
+        # this repository is public. GitHub's Actions documentation says a
+        # package first created by a workflow's GITHUB_TOKEN "inherits the
+        # visibility and permissions model of the repository where the workflow
+        # is run", so the first push from here could create a PUBLIC package.
+        # Visibility is set when the package is created and afterwards changes
+        # only in the package's settings, so it is checked BEFORE the build
+        # that holds the key: push an image with nothing in it, then ask for it
+        # with no credentials.
+        #   public  (anonymous pull answers 200) -> stop. No key was pushed.
+        #   refused (401 or 403)                 -> go on.
+        #   anything else                        -> cannot tell: stop.
+        # The same anonymous request for a known public image must succeed, or
+        # the check itself is broken and proves nothing: stop. Asked three
+        # times, 10 s apart, in case the visibility is applied a moment after
+        # the package is created (not documented either way).
+        #
+        # It runs on every build, so a package that is later switched to
+        # public stops the next build as well. Images pushed before that stay
+        # exposed: make the package private again and rotate the key.
+        env:
+          PROBE_TAG: visibility-probe
+          CONTROL_IMAGE: actions/actions-runner
+          CONTROL_TAG: latest
+        run: |
+          set -euo pipefail
+          package="${IMAGE#ghcr.io/}"
+
+          # Prints "public", "refused (...)" or "unknown (...)" for an anonymous
+          # pull of <package> <tag>. curl sends no credentials: it does not
+          # read Docker's config, where the login step stored the token. GHCR
+          # refuses the anonymous token itself for a package that is not
+          # public, and issues one for a package that is.
+          anon_pull() {
+            local body code token
+            body="$(mktemp)"
+            code=$(curl -s -o "$body" --max-time 30 -w '%{http_code}' \
+              "https://ghcr.io/token?scope=repository:$1:pull" || true)
+            case "$code" in
+              401|403) echo "refused (token $code)"; return ;;
+              200) ;;
+              *) echo "unknown (token $code)"; return ;;
+            esac
+            token=$(jq -r '.token // empty' "$body" 2>/dev/null || true)
+            if [ -z "$token" ]; then echo "unknown (no token)"; return; fi
+            code=$(curl -s -o /dev/null --max-time 30 -w '%{http_code}' \
+              -H "Authorization: Bearer $token" \
+              -H 'Accept: application/vnd.oci.image.index.v1+json' \
+              -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
+              -H 'Accept: application/vnd.docker.distribution.manifest.list.v2+json' \
+              -H 'Accept: application/vnd.docker.distribution.manifest.v2+json' \
+              "https://ghcr.io/v2/$1/manifests/$2" || true)
+            case "$code" in
+              200) echo "public" ;;
+              401|403) echo "refused (manifest $code)" ;;
+              *) echo "unknown (manifest $code)" ;;
+            esac
+          }
+
+          control=$(anon_pull "$CONTROL_IMAGE" "$CONTROL_TAG")
+          if [ "$control" != "public" ]; then
+            echo "::error::Cannot verify package visibility: an anonymous pull of the public image ghcr.io/$CONTROL_IMAGE:$CONTROL_TAG answered '$control', not 'public'. Refusing to push."
+            exit 1
+          fi
+
+          probe_dir="$(mktemp -d)"
+          echo "Pushed by docker-build-push.yml to test who can pull this package. Nothing else is in this image." > "$probe_dir/probe.txt"
+          printf 'FROM scratch\nCOPY probe.txt /probe.txt\n' > "$probe_dir/Dockerfile"
+          docker buildx build --push --platform linux/amd64 --provenance=false \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --tag "$IMAGE:$PROBE_TAG" "$probe_dir"
+
+          for attempt in 1 2 3; do
+            result=$(anon_pull "$package" "$PROBE_TAG")
+            case "$result" in
+              refused*)
+                echo "Anonymous pull of $IMAGE:$PROBE_TAG: $result (check $attempt of 3)."
+                ;;
+              public)
+                echo "::error::$IMAGE is PUBLICLY pullable. Refusing to build: the image would carry the Server Actions key. Only the empty :$PROBE_TAG image has been pushed by this run. Set the package's visibility to private (package settings), then re-run this job."
+                exit 1
+                ;;
+              *)
+                echo "::error::Cannot verify package visibility: an anonymous pull of $IMAGE:$PROBE_TAG answered '$result'. Refusing to push."
+                exit 1
+                ;;
+            esac
+            if [ "$attempt" != 3 ]; then sleep 10; fi
+          done
 
       - name: Build and push with SHA tag
         id: build_and_push
@@ -221,15 +332,15 @@ jobs:
           file: ./Dockerfile
           platforms: linux/amd64
           push: true
-          tags: registry.gitlab.com/moodychurch/mp-charts:${{ github.sha }}
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
           labels: |
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ github.ref_name }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.created=${{ github.event.head_commit.timestamp }}
             church.moody.run-id=${{ github.run_id }}
-          cache-from: type=registry,ref=registry.gitlab.com/moodychurch/mp-charts:buildcache
-          cache-to: type=registry,ref=registry.gitlab.com/moodychurch/mp-charts:buildcache,mode=max
+          cache-from: type=registry,ref=${{ env.IMAGE }}:buildcache
+          cache-to: type=registry,ref=${{ env.IMAGE }}:buildcache,mode=max
           # Same runner-stage rebuild as `verify` — the registry buildcache never
           # expires, so without this the pushed image keeps stale OS packages even
           # when verify's (evictable) GHA cache rebuilt them and passed its scan.
@@ -251,12 +362,16 @@ jobs:
       - name: Scan image
         uses: aquasecurity/trivy-action@v0.36.0
         with:
-          image-ref: 'registry.gitlab.com/moodychurch/mp-charts:${{ github.sha }}'
+          image-ref: '${{ env.IMAGE }}:${{ github.sha }}'
           format: 'table'
           exit-code: '1'  # Fail build on CRITICAL/HIGH vulnerabilities
           ignore-unfixed: true
           vuln-type: 'os,library'
           severity: 'CRITICAL,HIGH'
+        # The package is private, so Trivy needs the same login to pull it.
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Push `dev` tag
         # Branch builds ONLY. `:dev` is the production soak slot: /deploy-dev
@@ -275,12 +390,12 @@ jobs:
         #   docker image inspect …:dev --format '{{index .Config.Labels "org.opencontainers.image.version"}}'
         if: github.ref != 'refs/heads/main'
         run: |
-          docker buildx imagetools create registry.gitlab.com/moodychurch/mp-charts:${{ github.sha }} --tag registry.gitlab.com/moodychurch/mp-charts:dev
+          docker buildx imagetools create ${{ env.IMAGE }}:${{ github.sha }} --tag ${{ env.IMAGE }}:dev
 
       - name: Push `latest` and `main` tags
         # Stable tags — only updated by main pushes (i.e. merged PRs).
         if: github.ref == 'refs/heads/main'
         run: |
-          docker buildx imagetools create registry.gitlab.com/moodychurch/mp-charts:${{ github.sha }} \
-            --tag registry.gitlab.com/moodychurch/mp-charts:latest \
-            --tag registry.gitlab.com/moodychurch/mp-charts:main
+          docker buildx imagetools create ${{ env.IMAGE }}:${{ github.sha }} \
+            --tag ${{ env.IMAGE }}:latest \
+            --tag ${{ env.IMAGE }}:main

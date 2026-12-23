@@ -1,6 +1,6 @@
 services:
   mp-charts:
-    image: registry.gitlab.com/moodychurch/mp-charts:latest
+    image: ghcr.io/the-moody-church/mp-charts:latest
     restart: unless-stopped
     env_file:
       - .env

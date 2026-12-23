@@ -86,3 +86,76 @@ describe("Server Actions encryption key wiring", () => {
     );
   });
 });
+
+/**
+ * The image carries the key, and this repository is public, so two more things
+ * are silent if lost: who can start the job that pushes, and whether the
+ * package it pushes to can be pulled by anyone. See DOCKER.md, "Registry
+ * access" and "Exposure".
+ */
+describe("GHCR push: who can start it, and who can pull the result", () => {
+  const wf = () => read(".github/workflows/docker-build-push.yml");
+  /** Workflow lines that are not comments. */
+  const code = (text: string) =>
+    text
+      .split("\n")
+      .filter((line) => !line.trimStart().startsWith("#"))
+      .join("\n");
+
+  it("starts on push only, so a fork's pull request never runs with the write token or the secret", () => {
+    const text = wf();
+    const start = text.indexOf("\non:\n");
+    const end = text.indexOf("\n\n", start + 1);
+    expect(start).toBeGreaterThan(-1);
+    // pull_request_target and workflow_run would run a fork's change with this
+    // repository's token and secrets; pull_request would add unreviewed runs.
+    expect(text.slice(start + 1, end)).toBe("on:\n  push:\n    branches:\n      - '**'");
+    expect(code(text)).not.toMatch(/pull_request|workflow_run|workflow_dispatch/);
+  });
+
+  it("grants packages: write to build-scan-and-push and to nothing else", () => {
+    const { pushJob } = workflowJobs();
+    const all = code(wf());
+    expect(all.match(/^\s*permissions:/gm)).toHaveLength(1);
+    expect(all.match(/:\s*write\b/g)).toHaveLength(1);
+    expect(pushJob).toMatch(
+      /\n {4}if: github\.actor != 'dependabot\[bot\]'\n {4}runs-on: ubuntu-latest\n {4}permissions:\n {6}contents: read\n {6}packages: write\n {4}steps:\n/,
+    );
+  });
+
+  it("logs in with the workflow's own token and pushes only to the IMAGE package", () => {
+    const { verifyJob, pushJob } = workflowJobs();
+    expect(wf()).toMatch(/\nenv:\n(?: +#.*\n)* {2}IMAGE: ghcr\.io\/the-moody-church\/mp-charts\n/);
+    const login = jobStep(pushJob, "Login to GitHub Container Registry");
+    expect(login).toMatch(/^ +registry: ghcr\.io$/m);
+    expect(login).toMatch(/^ +password: \$\{\{ secrets\.GITHUB_TOKEN \}\}$/m);
+    // No stored registry credential, and no second registry.
+    expect(code(wf())).not.toMatch(/gitlab/i);
+    expect(code(wf()).match(/\$\{\{\s*secrets\.(\w+)/g)?.map((m) => m.replace(/.*\./, "")).sort()).toEqual([
+      "GITHUB_TOKEN",
+      "GITHUB_TOKEN",
+      "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY",
+      "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY",
+    ]);
+    // (verifyJob runs up to the push job, so it ends with that job's comment.)
+    expect(code(verifyJob)).not.toMatch(/ghcr\.io|env\.IMAGE/);
+  });
+
+  it("refuses a publicly pullable package before the build that holds the key", () => {
+    const { pushJob } = workflowJobs();
+    const step = jobStep(pushJob, "Refuse a publicly pullable package");
+    expect(step).not.toMatch(/continue-on-error|^\s*if: /m);
+    // The check must be anonymous: no token of ours in this step.
+    expect(step).not.toMatch(/\$\{\{\s*(secrets|github\.token)/);
+    expect(code(step)).not.toMatch(/GITHUB_TOKEN|config\.json/);
+    // Fail closed: only "refused" goes on; "public" and anything else stop.
+    const branches = step.slice(step.indexOf('case "$result" in'));
+    expect(branches).toMatch(/refused\*\)\n[^;]*\n\s*;;\n\s*public\)\n[^;]*\n\s*exit 1\n\s*;;\n\s*\*\)\n[^;]*\n\s*exit 1\n\s*;;/);
+    // The control: the same request for a public image must succeed first.
+    expect(step).toMatch(/if \[ "\$control" != "public" \]; then\n[^\n]*\n\s*exit 1\n/);
+    const at = (name: string) => pushJob.indexOf(`- name: ${name}\n`);
+    expect(at("Login to GitHub Container Registry")).toBeGreaterThan(-1);
+    expect(at("Refuse a publicly pullable package")).toBeGreaterThan(at("Login to GitHub Container Registry"));
+    expect(at("Refuse a publicly pullable package")).toBeLessThan(at("Build and push with SHA tag"));
+  });
+});

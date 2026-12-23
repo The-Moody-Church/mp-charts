@@ -69,7 +69,7 @@ filter: `User_GUID = '${profile.sub}'`           // no format validation
 
 ### CI Enforcement
 
-The CI workflow includes a `security-lint` job that greps for `.join(` near `filter` patterns in TypeScript source files. This catches the most common anti-pattern (using `.join(",")` instead of `sanitizeIds()` in filter `IN (...)` clauses). The check runs on every push and PR to `main`.
+The CI workflow includes a `security-lint` job that greps for `.join(` near `filter` patterns in TypeScript source files. This catches the most common anti-pattern (using `.join(",")` instead of `sanitizeIds()` in filter `IN (...)` clauses). The check runs on every push to any branch: `docker-build-push.yml` triggers on `push` only (no `pull_request` trigger), so a PR is checked by its head branch's push run and `main` by its merge push.
 
 If you need `.join()` in a non-filter context and it triggers a false positive, add a `// filter-safety-ignore` comment on the same line.
 
@@ -81,12 +81,25 @@ If you need `.join()` in a non-filter context and it triggers a false positive, 
 |-----|----------|----------------------|--------------|
 | `security-lint` | no | yes | the `.join()` filter grep above |
 | `verify` | no | **yes** | `npm ci`, the npm audit gate (`node scripts/audit-gate.mjs`, below), `npm run lint`, `npm run test:run`, `npm run build`, local Docker build (`push: false`), Trivy scan |
-| `build-scan-and-push` | **yes** | no (`if: github.actor != 'dependabot[bot]'`) | registry login, build + push `:${sha}`, Trivy, retag `:dev` / `:latest` / `:main` |
+| `build-scan-and-push` | **yes** | no (`if: github.actor != 'dependabot[bot]'`) | ghcr.io login, the public-package check, build + push `:${sha}`, Trivy, retag `:dev` / `:latest` / `:main` |
 
 **Keep verification steps in `verify`, not in `build-scan-and-push`.** Dependabot PRs cannot access
 Actions secrets, so the registry job is gated on the actor — and before `verify` existed, that gate
 skipped `npm audit`, the build and the image scan for every bot PR (they merged on `security-lint`
 alone, in ~10s). Anything that does not need the registry belongs in `verify` so it covers all actors.
+
+**The registry is GitHub Container Registry** (`ghcr.io/the-moody-church/mp-charts`, since December 2026; GitLab
+before). `build-scan-and-push` logs in with the workflow's own `GITHUB_TOKEN` and is the only job granted
+`packages: write`; the only repository secret it reads is `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY`. Two things
+follow from this repository being **public**, and `src/server-actions-key-wiring.test.ts` pins both:
+
+- **The workflow starts on `push` only.** A pull request from a fork never runs it here, so fork code never
+  runs with the write token or the secret. Never add `pull_request_target` or `workflow_run` to it.
+- **The package must stay private**, because the image carries the Server Actions key. A package first
+  created by a workflow can inherit the repository's visibility, so the step "Refuse a publicly pullable
+  package" pushes an empty `:visibility-probe` image and tries to pull it with no credentials before the
+  build that holds the key. It stops the job if that pull succeeds, or if it cannot tell. Do not remove it,
+  move it after the build, or give it `continue-on-error`. See DOCKER.md, "Registry access".
 
 **Both build steps set `no-cache-filters: runner`.** The runner stage's `apk upgrade` only patches
 Alpine CVEs if its layer actually rebuilds; a cached layer pins old packages and fails the Trivy gate

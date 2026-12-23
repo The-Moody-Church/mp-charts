@@ -127,53 +127,39 @@ location / {
 
 ## CI/CD with GitHub Actions
 
-This project includes automated Docker image building and deployment using GitHub Actions.
+This project builds its Docker image in GitHub Actions and pushes it to GitHub Container Registry (GHCR): `ghcr.io/the-moody-church/mp-charts`. Deploys stay manual.
 
 ### Automated Workflow
 
-The workflow (`.github/workflows/docker-build-push.yml`) automatically:
+The workflow (`.github/workflows/docker-build-push.yml`):
 
-1. **Triggers on**:
-   - Pushes to `main` branch
-   - Pull requests to `main` branch
+1. **Triggers on** every push to any branch, and on nothing else. There is no `pull_request` trigger: a pull request is checked by the push run of its head branch.
 
-2. **Build process**:
-   - Multi-platform build (linux/amd64, linux/arm64)
-   - Uses Docker Buildx for efficient caching
-   - Pushes image with Git SHA tag: `registry.gitlab.com/moodychurch/mp-charts:<sha>`
+2. **Jobs**:
+   - `security-lint` and `verify` use no secrets and no registry, so they also run for Dependabot. `verify` runs the npm audit gate, lint, tests and `next build`, then builds the image locally and scans it with Trivy.
+   - `build-scan-and-push` runs only when `verify` passes, and not for Dependabot. It builds for `linux/amd64` only (both servers are Intel), pushes `ghcr.io/the-moody-church/mp-charts:<sha>`, and scans that image with Trivy (fails on CRITICAL or HIGH; unfixed vulnerabilities are ignored).
 
-3. **Security scanning**:
-   - Scans image with Trivy for vulnerabilities
-   - Fails build on CRITICAL or HIGH severity issues
-   - Ignores unfixed vulnerabilities
-
-4. **Tagging strategy**:
-   - Every build gets SHA tag (e.g., `abc123def`)
-   - `latest` tag only pushed on main branch commits
-   - Pull requests build and scan but don't push `latest`
+3. **Tags**:
+   - Every build gets the full Git SHA as its tag.
+   - `dev` is moved by every push to a branch other than `main` (the most recent branch push wins).
+   - `latest` and `main` are moved only by pushes to `main`.
+   - `buildcache` holds the build's layer cache, and `visibility-probe` is an empty image used by the check described under [Registry access](#registry-access). Neither is an app image.
 
 ### Required GitHub Secrets
 
-Add these secrets to your GitHub repository (Settings → Secrets and variables → Actions):
+Add this secret to the GitHub repository (Settings → Secrets and variables → Actions):
 
 | Secret Name | Description | How to Generate |
 |-------------|-------------|-----------------|
-| `GITLAB_DEPLOY_USERNAME` | GitLab username for registry | Your GitLab username or `gitlab-ci-token` |
-| `GITLAB_DEPLOY_TOKEN` | GitLab deploy token | Create at GitLab Project → Settings → Repository → Deploy Tokens |
 | `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` | Stable Server Actions key, so open tabs survive a redeploy. Build time only: the container's runtime env does not need it | `openssl rand -base64 32`; see [Server Actions encryption key](#server-actions-encryption-key) |
 
-### Creating GitLab Deploy Token
+The registry needs no secret: the workflow logs in to `ghcr.io` with its own `GITHUB_TOKEN`, so there is no deploy token to create, store or renew. Until December 2026 images went to GitLab Container Registry with a `GITLAB_DEPLOY_USERNAME` / `GITLAB_DEPLOY_TOKEN` pair; the workflow no longer reads those secrets.
 
-1. Go to your GitLab project: `https://gitlab.com/moodychurch/mp-charts`
-2. Navigate to **Settings** → **Repository** → **Deploy Tokens**
-3. Create token with:
-   - **Name**: `github-actions-deploy`
-   - **Scopes**: `read_registry`, `write_registry`
-   - **Expiration**: Set appropriate date or leave blank
-4. Save the token (you'll only see it once!)
-5. Add to GitHub secrets:
-   - `GITLAB_DEPLOY_USERNAME`: Use the username shown (or your GitLab username)
-   - `GITLAB_DEPLOY_TOKEN`: The generated token
+### Registry access
+
+- **Who can push.** Only the `build-scan-and-push` job: it alone is granted `packages: write`, and the repository's default token is read-only. This repository is public and a fork, and the workflow starts on `push` only, so a pull request from someone else's fork never runs it here. A push inside their fork runs in that fork, with that fork's token and without this repository's secrets. Do not add a `pull_request_target` or `workflow_run` trigger: both would run with this repository's write token and secrets.
+- **Who can pull.** The package must stay **private**: the image carries the Server Actions key (see [Exposure](#server-actions-encryption-key)). GitHub's Actions documentation says a package first created by a workflow "inherits the visibility and permissions model of the repository where the workflow is run", and this repository is public. So before the build that holds the key, the step "Refuse a publicly pullable package" pushes an empty image as `:visibility-probe` and asks for it with no credentials. If that anonymous pull succeeds the job stops, and so does it when the check cannot tell. As a control, the same request for a known public image must succeed first. If the job stops there, set the package's visibility to private in its settings and re-run the job; if app images had already been pushed while it was public, rotate the key too.
+- `src/server-actions-key-wiring.test.ts` pins the trigger, the permissions, the login and that check.
 
 ### Server Actions encryption key
 
@@ -206,34 +192,34 @@ event-manager's and mp-senior-care's `.env.example` say to set the key "AND on t
 - To check that the key is stable, without printing it, hash the action-ID set of two images built from commits that did not touch any Server Action. The same hash means the same key:
 
   ```bash
-  docker run --rm --entrypoint node registry.gitlab.com/moodychurch/mp-charts:<sha> -e 'const m=require("/app/.next/server/server-reference-manifest.json");console.log(require("crypto").createHash("sha256").update(Object.keys(m.node).sort().join("\n")).digest("hex"))'
+  docker run --rm --entrypoint node ghcr.io/the-moody-church/mp-charts:<sha> -e 'const m=require("/app/.next/server/server-reference-manifest.json");console.log(require("crypto").createHash("sha256").update(Object.keys(m.node).sort().join("\n")).digest("hex"))'
   ```
 
-**Exposure.** Next writes the key into the image's build output, so anyone who can pull the image can read it. It is not in `.next/static`, so browsers never receive it. It is not an authentication secret: every Server Action still checks the session, and action IDs are visible in the client bundles anyway. What it protects is the encrypted values that inline Server Actions capture. Treat it as a secret all the same; if it leaks, rotate it, at the cost of one round of reloads.
+**Exposure.** Next writes the key into the image's build output, so anyone who can pull the image can read it. That is why the GHCR package must stay private, and why CI checks it on every build (see [Registry access](#registry-access)). It is not in `.next/static`, so browsers never receive it. It is not an authentication secret: every Server Action still checks the session, and action IDs are visible in the client bundles anyway. What it protects is the encrypted values that inline Server Actions capture. Treat it as a secret all the same; if it leaks, rotate it, at the cost of one round of reloads.
 
 ### Pulling Images
 
-After the workflow runs, pull images from GitLab Container Registry:
+After the workflow runs, pull images from GitHub Container Registry. The package is private, so the host needs a one-time login with a GitHub personal access token that has the `read:packages` scope and access to the package:
 
 ```bash
-# Login to GitLab registry
-docker login registry.gitlab.com
+# Login to GHCR (username: the GitHub account; password: the read:packages token)
+docker login ghcr.io
 
 # Pull latest image
-docker pull registry.gitlab.com/moodychurch/mp-charts:latest
+docker pull ghcr.io/the-moody-church/mp-charts:latest
 
-# Pull specific SHA
-docker pull registry.gitlab.com/moodychurch/mp-charts:abc123def
+# Pull a specific build (tags are full 40-character commit SHAs)
+docker pull ghcr.io/the-moody-church/mp-charts:<sha>
 ```
 
 ### Using Pre-built Images
 
-The production `docker-compose.yml` is already configured to use the GitLab Container Registry:
+The repository's `docker-compose.yml` uses the GHCR image:
 
 ```yaml
 services:
   mp-charts:
-    image: registry.gitlab.com/moodychurch/mp-charts:latest
+    image: ghcr.io/the-moody-church/mp-charts:latest
     restart: unless-stopped
     env_file:
       - .env
@@ -259,15 +245,15 @@ docker-compose logs -f mp-charts
 ```yaml
 services:
   mp-charts:
-    image: registry.gitlab.com/moodychurch/mp-charts:abc123def  # Use specific SHA
+    image: ghcr.io/the-moody-church/mp-charts:<sha>  # Use a specific commit SHA
 ```
 
 ### Workflow Features
 
 - **Build caching**: Uses registry cache for faster builds
-- **Multi-platform**: Supports both AMD64 and ARM64 architectures
-- **Security first**: Builds fail if critical vulnerabilities detected
-- **PR testing**: Pull requests are built and scanned without pushing
+- **One platform**: `linux/amd64` only
+- **Security first**: Builds fail if critical or high vulnerabilities are detected
+- **Dependabot coverage**: `verify` builds and scans every dependency PR without secrets and without pushing
 - **Reproducible**: SHA tags allow exact version tracking
 
 ## Dependency Management with Dependabot
