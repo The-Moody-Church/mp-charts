@@ -81,7 +81,7 @@ If you need `.join()` in a non-filter context and it triggers a false positive, 
 |-----|----------|----------------------|--------------|
 | `security-lint` | no | yes | the `.join()` filter grep above |
 | `verify` | no | **yes** | `npm ci`, the npm audit gate (`node scripts/audit-gate.mjs`, below), `npm run lint`, `npm run test:run`, `npm run build`, local Docker build (`push: false`), Trivy scan |
-| `build-scan-and-push` | **yes** | no (`if: github.actor != 'dependabot[bot]'`) | ghcr.io login, the public-package check, build + push `:${sha}`, Trivy, retag `:dev` / `:latest` / `:main` |
+| `build-scan-and-push` | **yes** | no (`if: github.actor != 'dependabot[bot]'`) | ghcr.io login, the public-package check, the fork-pull gate, build + push `:${sha}`, Trivy, retag `:dev` / `:latest` / `:main` |
 
 **Keep verification steps in `verify`, not in `build-scan-and-push`.** Dependabot PRs cannot access
 Actions secrets, so the registry job is gated on the actor — and before `verify` existed, that gate
@@ -90,16 +90,31 @@ alone, in ~10s). Anything that does not need the registry belongs in `verify` so
 
 **The registry is GitHub Container Registry** (`ghcr.io/the-moody-church/mp-charts`, since December 2026; GitLab
 before). `build-scan-and-push` logs in with the workflow's own `GITHUB_TOKEN` and is the only job granted
-`packages: write`; the only repository secret it reads is `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY`. Two things
-follow from this repository being **public**, and `src/server-actions-key-wiring.test.ts` pins both:
+`packages: write`; the only repository secret it reads is `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY`. Four things
+follow from this repository being **public** and the image carrying the Server Actions key, and
+`src/server-actions-key-wiring.test.ts` pins all four:
 
 - **The workflow starts on `push` only.** A pull request from a fork never runs it here, so fork code never
   runs with the write token or the secret. Never add `pull_request_target` or `workflow_run` to it.
-- **The package must stay private**, because the image carries the Server Actions key. A package first
-  created by a workflow can inherit the repository's visibility, so the step "Refuse a publicly pullable
+- **Every other job's token is `contents: read` only** (the workflow-level `permissions:` block, and the same
+  block in `audit-nightly.yml`). With no block a job gets the repository default, which is read-only but
+  includes `packages: read`, and `verify` and the nightly audit run `npm ci`, for Dependabot's bumps too: an
+  install script could have pulled the private image. Every checkout in both workflows sets
+  `persist-credentials: false`. **A new workflow or job that installs or runs dependency code needs the same
+  two things.** Never grant `packages: read` outside the push job.
+- **The package must be private.** A package first created by a workflow inherits the repository's
+  visibility: on 2026-12-23 the first push created it **public**. The step "Refuse a publicly pullable
   package" pushes an empty `:visibility-probe` image and tries to pull it with no credentials before the
   build that holds the key. It stops the job if that pull succeeds, or if it cannot tell. Do not remove it,
-  move it after the build, or give it `continue-on-error`. See DOCKER.md, "Registry access".
+  move it after the build, or give it `continue-on-error`. GitHub documents that a public package cannot be
+  made private again, so the way back may be to delete it and create it by hand: DOCKER.md, "If the package
+  is public".
+- **A fork's pull request may be able to pull a private package** that grants this repository Actions access
+  (GitHub's packages documentation says so; untested here). Such a run happens in this repository with a
+  read-only token and a workflow file the fork chose, and the anonymous check cannot see it. The step
+  "Require the fork pull test" therefore stops the job until `FORK_PULL_TEST` says `denied`. **Change it only
+  after running the test in DOCKER.md, "The fork pull test", and only if the pull was refused.** While it
+  says `not-run`, no app image is pushed to GHCR.
 
 **Both build steps set `no-cache-filters: runner`.** The runner stage's `apk upgrade` only patches
 Alpine CVEs if its layer actually rebuilds; a cached layer pins old packages and fails the Trivy gate

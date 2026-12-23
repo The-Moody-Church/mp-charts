@@ -26,6 +26,12 @@ on:
     - cron: '0 12 * * *'
   workflow_dispatch:
 
+# A checkout and nothing else. With no block the job got the repository
+# default, which includes `packages: read`, and `npm ci` runs here: an install
+# script could have pulled the private image from ghcr.io.
+permissions:
+  contents: read
+
 jobs:
   audit:
     name: npm audit (high)
@@ -35,6 +41,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up Node
         uses: actions/setup-node@v7

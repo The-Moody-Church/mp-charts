@@ -136,8 +136,8 @@ The workflow (`.github/workflows/docker-build-push.yml`):
 1. **Triggers on** every push to any branch, and on nothing else. There is no `pull_request` trigger: a pull request is checked by the push run of its head branch.
 
 2. **Jobs**:
-   - `security-lint` and `verify` use no secrets and no registry, so they also run for Dependabot. `verify` runs the npm audit gate, lint, tests and `next build`, then builds the image locally and scans it with Trivy.
-   - `build-scan-and-push` runs only when `verify` passes, and not for Dependabot. It builds for `linux/amd64` only (both servers are Intel), pushes `ghcr.io/the-moody-church/mp-charts:<sha>`, and scans that image with Trivy (fails on CRITICAL or HIGH; unfixed vulnerabilities are ignored).
+   - `security-lint` and `verify` use no secrets and no registry, and their token is `contents: read` only, so they also run for Dependabot. `verify` runs the npm audit gate, lint, tests and `next build`, then builds the image locally and scans it with Trivy.
+   - `build-scan-and-push` runs only when `verify` passes, and not for Dependabot. Two steps can stop it before anything is built: "Refuse a publicly pullable package" and "Require the fork pull test" (see [Registry access](#registry-access)). It builds for `linux/amd64` only (both servers are Intel), pushes `ghcr.io/the-moody-church/mp-charts:<sha>`, and scans that image with Trivy (fails on CRITICAL or HIGH; unfixed vulnerabilities are ignored).
 
 3. **Tags**:
    - Every build gets the full Git SHA as its tag.
@@ -157,9 +157,44 @@ The registry needs no secret: the workflow logs in to `ghcr.io` with its own `GI
 
 ### Registry access
 
-- **Who can push.** Only the `build-scan-and-push` job: it alone is granted `packages: write`, and the repository's default token is read-only. This repository is public and a fork, and the workflow starts on `push` only, so a pull request from someone else's fork never runs it here. A push inside their fork runs in that fork, with that fork's token and without this repository's secrets. Do not add a `pull_request_target` or `workflow_run` trigger: both would run with this repository's write token and secrets.
-- **Who can pull.** The package must stay **private**: the image carries the Server Actions key (see [Exposure](#server-actions-encryption-key)). GitHub's Actions documentation says a package first created by a workflow "inherits the visibility and permissions model of the repository where the workflow is run", and this repository is public. So before the build that holds the key, the step "Refuse a publicly pullable package" pushes an empty image as `:visibility-probe` and asks for it with no credentials. If that anonymous pull succeeds the job stops, and so does it when the check cannot tell. As a control, the same request for a known public image must succeed first. If the job stops there, set the package's visibility to private in its settings and re-run the job; if app images had already been pushed while it was public, rotate the key too.
-- `src/server-actions-key-wiring.test.ts` pins the trigger, the permissions, the login and that check.
+The image carries the Server Actions key (see [Exposure](#server-actions-encryption-key)), and this repository is **public**. So whoever can pull the image can read the key, and three separate questions have to be answered.
+
+**Who can start the push job.** Only a push to this repository. The workflow starts on `push` only, so a pull request from someone else's fork never runs it here. A push inside their fork runs in that fork, with that fork's token and without this repository's secrets. Do not add a `pull_request_target` or `workflow_run` trigger: both would run with this repository's write token and secrets.
+
+**Which token can reach the registry.** Only the `build-scan-and-push` job's: it alone is granted `packages: write`. A workflow-level `permissions: contents: read` covers the other jobs, and `audit-nightly.yml` has the same block. Without it they got the repository default, which is read-only but includes `packages: read`, and `verify` and the nightly audit run `npm ci` (for Dependabot's bumps too), so an install script could have pulled the private image. Every checkout in those two workflows sets `persist-credentials: false`, so the token is not left in the working tree's git config either.
+
+**Who can pull.** The package must be **private**. Two checks run before the build that holds the key, and either one stops the job:
+
+1. **"Refuse a publicly pullable package"** (anonymous pulls). It pushes an image with nothing in it as `:visibility-probe` and asks for it with no credentials. If that pull succeeds the job stops, and so does it when the check cannot tell. As a control, the same request for a known public image must succeed first.
+2. **"Require the fork pull test"** (pulls by a fork's pull request). It stops the job until `FORK_PULL_TEST` in the workflow file says `denied`. It says `not-run` today, so **no app image can be pushed to GHCR yet**. See [the fork pull test](#the-fork-pull-test) below.
+
+`src/server-actions-key-wiring.test.ts` pins the trigger, the permissions, the checkouts, the login and both checks.
+
+#### If the package is public
+
+GitHub's Actions documentation says a package first created by a workflow "inherits the visibility and permissions model of the repository where the workflow is run". That is what happened here: on 2026-12-23 the first push from this workflow created the package **public**, and the check stopped the job. Only the empty `:visibility-probe` image was in it.
+
+Getting back to a private package is an owner task in the package's settings, and nothing in the workflow can do it. The steps below come from GitHub's documentation and **have not been tried here**:
+
+1. Package settings → Danger Zone → **Change visibility** → Private. GitHub's packages documentation says "Once you make a package public, you cannot make it private again", so this may be refused.
+2. If it is refused, check that the package holds nothing but `:visibility-probe`, then delete the package.
+3. Create it again **by hand, not by re-running the workflow** (the workflow would create it public again). Log in to `ghcr.io` with a personal access token that has `write:packages` and push an empty image as `ghcr.io/the-moody-church/mp-charts:visibility-probe`. The same documentation says a package you publish yourself starts private.
+4. In the package's settings, under "Manage Actions access", add this repository with the **Write** role, or the push job's token is refused.
+5. Confirm with no credentials: `curl -s -o /dev/null -w '%{http_code}' 'https://ghcr.io/token?scope=repository:the-moody-church/mp-charts:pull'` must print `401`. Then run the fork pull test before anything else.
+
+If app images had already been pushed while the package was public, rotate the key too (see [Server Actions encryption key](#server-actions-encryption-key)).
+
+#### The fork pull test
+
+**Not run yet.** GitHub's packages documentation says: "If you grant a public repository access to private packages, forks of the repository may be able to access the private packages." This repository is public, and step 4 above grants it access. A pull request from a fork runs in this repository with a read-only token, and the fork chooses the workflow file: `codeql.yml` already runs on `pull_request`, and a fork can add or edit a workflow. If such a run can ask for `packages: read` and pull the package, then whoever can get a pull request's workflows to run here can read the key. Today that needs an approval only for a first-time contributor. The anonymous check cannot see any of this, because it sends no token.
+
+The test is safe while the package holds only the empty `:visibility-probe` image:
+
+1. The package is private and this repository has Actions access to it (the state it will be used in).
+2. From a second GitHub account that is not a member of the organisation, fork this repository. On a branch, add a workflow that starts on `pull_request`, sets `permissions: { packages: read }`, logs in to `ghcr.io` with `GITHUB_TOKEN`, and runs `docker pull ghcr.io/the-moody-church/mp-charts:visibility-probe`.
+3. Open a pull request from that branch to this repository and let its workflows run (approve the run if GitHub asks). Do not merge it.
+4. **Pull refused:** set `FORK_PULL_TEST: denied` in the step "Require the fork pull test", write the date and the pull request number in the comment beside it, and record the result here.
+5. **Pull succeeded:** leave `FORK_PULL_TEST` alone. The image cannot live in a package this repository's token can read. The choices are then: push to a package that does not grant this repository Actions access, which needs a stored credential again; keep this app on GitLab with a renewed deploy token; or make the repository private. Requiring approval for every outside contributor's pull request lowers the risk but does not close it.
 
 ### Server Actions encryption key
 
@@ -195,11 +230,11 @@ event-manager's and mp-senior-care's `.env.example` say to set the key "AND on t
   docker run --rm --entrypoint node ghcr.io/the-moody-church/mp-charts:<sha> -e 'const m=require("/app/.next/server/server-reference-manifest.json");console.log(require("crypto").createHash("sha256").update(Object.keys(m.node).sort().join("\n")).digest("hex"))'
   ```
 
-**Exposure.** Next writes the key into the image's build output, so anyone who can pull the image can read it. That is why the GHCR package must stay private, and why CI checks it on every build (see [Registry access](#registry-access)). It is not in `.next/static`, so browsers never receive it. It is not an authentication secret: every Server Action still checks the session, and action IDs are visible in the client bundles anyway. What it protects is the encrypted values that inline Server Actions capture. Treat it as a secret all the same; if it leaks, rotate it, at the cost of one round of reloads.
+**Exposure.** Next writes the key into the image's build output, so anyone who can pull the image can read it. That is why the GHCR package must be private, why CI checks on every build that nobody can pull it anonymously, and why no image is pushed until a fork's pull has been tested (see [Registry access](#registry-access)). It is not in `.next/static`, so browsers never receive it. It is not an authentication secret: every Server Action still checks the session, and action IDs are visible in the client bundles anyway. What it protects is the encrypted values that inline Server Actions capture. Treat it as a secret all the same; if it leaks, rotate it, at the cost of one round of reloads.
 
 ### Pulling Images
 
-After the workflow runs, pull images from GitHub Container Registry. The package is private, so the host needs a one-time login with a GitHub personal access token that has the `read:packages` scope and access to the package:
+After the workflow runs, pull images from GitHub Container Registry. The package must be private (see [Registry access](#registry-access)), so the host needs a one-time login with a GitHub personal access token that has the `read:packages` scope and access to the package:
 
 ```bash
 # Login to GHCR (username: the GitHub account; password: the read:packages token)

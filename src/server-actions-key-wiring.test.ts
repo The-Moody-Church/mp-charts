@@ -116,11 +116,47 @@ describe("GHCR push: who can start it, and who can pull the result", () => {
   it("grants packages: write to build-scan-and-push and to nothing else", () => {
     const { pushJob } = workflowJobs();
     const all = code(wf());
-    expect(all.match(/^\s*permissions:/gm)).toHaveLength(1);
+    // Two blocks and no third: the workflow-level default (next test) and the
+    // push job's own.
+    expect(all.match(/^\s*permissions:/gm)).toHaveLength(2);
     expect(all.match(/:\s*write\b/g)).toHaveLength(1);
     expect(pushJob).toMatch(
       /\n {4}if: github\.actor != 'dependabot\[bot\]'\n {4}runs-on: ubuntu-latest\n {4}permissions:\n {6}contents: read\n {6}packages: write\n {4}steps:\n/,
     );
+  });
+
+  it("leaves every other job with contents: read only, so its token cannot pull the package", () => {
+    // With no workflow-level block, security-lint and verify got the
+    // repository default, which includes `packages: read`. verify runs npm ci,
+    // the tests and next build for every actor, Dependabot included, so an
+    // install script there could have pulled the image that carries the key.
+    const all = code(wf());
+    expect(all).toMatch(/\npermissions:\n {2}contents: read\n(?! {2}\S)/);
+    expect(all.match(/^permissions:/gm)).toHaveLength(1);
+    // The only job-level block is the push job's: the others inherit the above.
+    const { verifyJob } = workflowJobs();
+    const lint = all.slice(all.indexOf("\n  security-lint:"), all.indexOf("\n  verify:"));
+    expect(lint.length).toBeGreaterThan(0);
+    expect(lint).not.toMatch(/permissions:/);
+    expect(code(verifyJob)).not.toMatch(/permissions:/);
+    expect(all).not.toMatch(/packages:\s*read|read-all|write-all/);
+  });
+
+  it("no checkout leaves the token on disk for later steps", () => {
+    for (const file of [".github/workflows/docker-build-push.yml", ".github/workflows/audit-nightly.yml"]) {
+      const steps = code(read(file)).split(/\n(?=\s*- name: )/).filter((s) => /uses: actions\/checkout@/.test(s));
+      expect(steps.length).toBe(file.endsWith("audit-nightly.yml") ? 1 : 3);
+      for (const step of steps) {
+        expect(step).toMatch(/\n +uses: actions\/checkout@v\d+\n +with:\n +persist-credentials: false(\n|$)/);
+      }
+    }
+  });
+
+  it("the nightly audit, which also runs npm ci, gets contents: read only", () => {
+    const nightly = code(read(".github/workflows/audit-nightly.yml"));
+    expect(nightly).toMatch(/\npermissions:\n {2}contents: read\n(?! {2}\S)/);
+    expect(nightly.match(/^\s*permissions:/gm)).toHaveLength(1);
+    expect(nightly).not.toMatch(/:\s*write\b|packages:|secrets\./);
   });
 
   it("logs in with the workflow's own token and pushes only to the IMAGE package", () => {
@@ -157,5 +193,28 @@ describe("GHCR push: who can start it, and who can pull the result", () => {
     expect(at("Login to GitHub Container Registry")).toBeGreaterThan(-1);
     expect(at("Refuse a publicly pullable package")).toBeGreaterThan(at("Login to GitHub Container Registry"));
     expect(at("Refuse a publicly pullable package")).toBeLessThan(at("Build and push with SHA tag"));
+  });
+
+  it("stops before the build until a fork's pull has been tested and refused", () => {
+    // A pull request from a fork runs here with this repository's read-only
+    // token. Whether that token can pull the private package is untested, and
+    // the anonymous check cannot see it. Only a recorded `denied` goes on.
+    const { pushJob } = workflowJobs();
+    const step = jobStep(pushJob, "Require the fork pull test");
+    expect(step).not.toMatch(/continue-on-error|^\s*if: /m);
+    // The value is a constant in the file, so changing it is a reviewed commit
+    // and not a repository setting.
+    expect(code(step)).toMatch(/\n {8}env:\n {10}FORK_PULL_TEST: [\w-]+\n {8}run: \|\n/);
+    expect(code(step)).not.toMatch(/\$\{\{/);
+    expect(code(step)).toMatch(
+      /run: \|\n {10}if \[ "\$FORK_PULL_TEST" != "denied" \]; then\n[^\n]*\n {12}exit 1\n {10}fi\n/,
+    );
+    const at = (name: string) => pushJob.indexOf(`- name: ${name}\n`);
+    expect(at("Require the fork pull test")).toBeGreaterThan(at("Refuse a publicly pullable package"));
+    expect(at("Require the fork pull test")).toBeLessThan(at("Build and push with SHA tag"));
+    // Nothing that carries the key may be pushed from a step before it.
+    const before = code(pushJob.slice(0, at("Require the fork pull test")));
+    expect(before).not.toMatch(/secrets: \|/);
+    expect(before.match(/--push|push: true/g)).toEqual(["--push"]);
   });
 });

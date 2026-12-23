@@ -27,6 +27,16 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
+# Least privilege by default. With no block here, `security-lint` and `verify`
+# got the repository default, which is read-only but includes `packages: read`
+# (their run logs showed "Packages: read"). Both run for every actor, and
+# `verify` runs `npm ci`, the tests and `next build` for Dependabot too, so an
+# install script there could have pulled the private image, which carries the
+# Server Actions key. They need a checkout and nothing else. The push job
+# raises its own token below, and is the only job that may.
+permissions:
+  contents: read
+
 env:
   # ghcr.io requires a lowercase namespace
   IMAGE: ghcr.io/the-moody-church/mp-charts
@@ -37,6 +47,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          # Do not leave the token in the checkout's git config: no step in
+          # this workflow runs git against the remote afterwards.
+          persist-credentials: false
 
       - name: Check for unsanitized .join() in filter parameters
         run: |
@@ -78,6 +92,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          # `npm ci`, the tests and `next build` run below, for Dependabot's
+          # dependency bumps too. Keep the token off the disk they can read.
+          persist-credentials: false
 
       - name: Set up Node
         uses: actions/setup-node@v7
@@ -174,9 +192,10 @@ jobs:
           severity: 'CRITICAL,HIGH'
 
   # Registry login + push to GitHub Container Registry (ghcr.io). This is the
-  # only job with a token that can write (`packages: write`, granted below and
-  # nowhere else; the repository default is read-only) and the only one that
-  # reads a repository secret (the stable NEXT_SERVER_ACTIONS_ENCRYPTION_KEY).
+  # only job whose token can reach the registry at all (`packages: write`,
+  # granted below and nowhere else; the workflow-level block above leaves the
+  # other jobs `contents: read`) and the only one that reads a repository
+  # secret (the stable NEXT_SERVER_ACTIONS_ENCRYPTION_KEY).
   # The registry login is the workflow's own GITHUB_TOKEN, so there is no
   # registry credential to store or to expire. Dependabot runs get a read-only
   # token and cannot read repository secrets, so the actor gate stays here and
@@ -189,7 +208,15 @@ jobs:
   # packages) and without this repository's secrets, and stops at the "Require"
   # step. Do NOT add a `pull_request_target` or `workflow_run` trigger: both
   # run with this repository's write token and secrets.
-  # src/server-actions-key-wiring.test.ts pins the trigger and the permissions.
+  #
+  # That covers who can START this job. It does not cover who can PULL what
+  # the job pushes, which is the same as reading the key. Anonymous pulls are
+  # tested by the step "Refuse a publicly pullable package". A pull by a FORK's
+  # pull request is not tested by anything in CI and is still an open
+  # question: see the step "Require the fork pull test", which stops the job
+  # until it is answered.
+  # src/server-actions-key-wiring.test.ts pins the trigger, the permissions
+  # and both steps.
   build-scan-and-push:
     needs: verify
     if: github.actor != 'dependabot[bot]'
@@ -200,6 +227,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          # The image build reads the working tree, not the remote. The
+          # registry login below is given the token directly.
+          persist-credentials: false
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -253,7 +284,12 @@ jobs:
         #
         # It runs on every build, so a package that is later switched to
         # public stops the next build as well. Images pushed before that stay
-        # exposed: make the package private again and rotate the key.
+        # exposed: rotate the key, and see DOCKER.md, "Registry access", for
+        # getting back to a private package. GitHub's packages documentation
+        # says "Once you make a package public, you cannot make it private
+        # again", so the settings page may refuse. Then the package has to be
+        # deleted and created again by hand, NOT by this workflow: on
+        # 2026-12-23 the first push from here created it public.
         env:
           PROBE_TAG: visibility-probe
           CONTROL_IMAGE: actions/actions-runner
@@ -313,7 +349,7 @@ jobs:
                 echo "Anonymous pull of $IMAGE:$PROBE_TAG: $result (check $attempt of 3)."
                 ;;
               public)
-                echo "::error::$IMAGE is PUBLICLY pullable. Refusing to build: the image would carry the Server Actions key. Only the empty :$PROBE_TAG image has been pushed by this run. Set the package's visibility to private (package settings), then re-run this job."
+                echo "::error::$IMAGE is PUBLICLY pullable. Refusing to build: the image would carry the Server Actions key. Only the empty :$PROBE_TAG image has been pushed by this run. The package must be private before this job can go on. If its settings refuse the change (GitHub documents that a public package cannot be made private again), delete it and create it privately by hand. A package created by this workflow comes out public. Steps are in DOCKER.md under Registry access."
                 exit 1
                 ;;
               *)
@@ -323,6 +359,42 @@ jobs:
             esac
             if [ "$attempt" != 3 ]; then sleep 10; fi
           done
+
+      - name: Require the fork pull test
+        # OPEN QUESTION, and the reason this step stops every run for now.
+        # This repository is public. For the push to work, the package has to
+        # grant this repository's workflows access. GitHub's packages
+        # documentation says: "If you grant a public repository access to
+        # private packages, forks of the repository may be able to access the
+        # private packages." A pull request from a fork runs HERE, with this
+        # repository's read-only token, and the fork chooses the workflow file
+        # (codeql.yml already runs on `pull_request`, and a fork can add or
+        # edit one). If such a run can ask for `packages: read` and pull this
+        # package, then whoever can get a pull request's workflows to run here
+        # can read the Server Actions key. Today only a first-time contributor
+        # needs an approval for that. The anonymous check above cannot see
+        # any of this: it sends no token.
+        #
+        # Nobody has tried it. The test needs a second GitHub account that is
+        # not a member of the organisation, and it is safe to run while the
+        # package holds nothing but the empty :visibility-probe image. The
+        # steps, and what to do with either answer, are in DOCKER.md,
+        # "Registry access".
+        #
+        # Change FORK_PULL_TEST to `denied` ONLY after that test was run
+        # against the package as it will be used (private, this repository
+        # granted Actions access) and the fork's pull was refused. Write the
+        # date and the pull request beside it. If the pull succeeded, do not
+        # change it: the image cannot live in a package this repository's
+        # token can read. Any other value stops the job.
+        env:
+          FORK_PULL_TEST: not-run
+        run: |
+          if [ "$FORK_PULL_TEST" != "denied" ]; then
+            echo "::error::Not pushing: nobody has tested whether a pull request from a fork can pull $IMAGE with this repository's token (FORK_PULL_TEST is '$FORK_PULL_TEST'). The image would carry the Server Actions key. No app image has been built or pushed by this run. See DOCKER.md under Registry access."
+            exit 1
+          fi
+          echo "Fork pull test recorded as denied."
 
       - name: Build and push with SHA tag
         id: build_and_push
