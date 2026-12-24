@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect } from "vitest";
 import { execFileSync, spawnSync } from "child_process";
-import { lstatSync, readFileSync } from "fs";
+import { closeSync, constants, fstatSync, openSync, readFileSync } from "fs";
 import { resolve } from "path";
 
 import {
@@ -814,12 +814,16 @@ describe("todayUtc", () => {
  */
 const ROOT = resolve(__dirname, "..");
 const readJson = (name: string) => JSON.parse(readFileSync(resolve(ROOT, name), "utf8"));
+/** The bytes of a regular file, else null: one open, then fstat and read on that descriptor (no check-then-read gap). */
 const readRegularFile = (path: string) => {
+  let fd: number | undefined;
   try {
-    const file = resolve(ROOT, path);
-    return lstatSync(file).isFile() ? readFileSync(file) : null;
+    fd = openSync(resolve(ROOT, path), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    return fstatSync(fd).isFile() ? readFileSync(fd) : null;
   } catch {
     return null;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
   }
 };
 /** Tracked paths, or null when git cannot list them. */

@@ -37,7 +37,7 @@
  * repository this file lives in, whatever the working directory.
  */
 import { execFileSync } from "node:child_process";
-import { lstatSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -81,12 +81,22 @@ function git(dir, args) {
   });
 }
 
-/** The bytes of a regular file, else null. @param {string} file */
+/**
+ * The bytes of a regular file, else null (missing, a directory, a symlink).
+ * One open, then fstat and read on that descriptor: checking the path first
+ * and reading it afterwards would leave a gap in which it could be swapped.
+ * O_NOFOLLOW refuses a symlink as the last component (it is 0 on Windows).
+ * @param {string} file
+ */
 function regularFile(file) {
+  let fd;
   try {
-    return lstatSync(file).isFile() ? readFileSync(file) : null;
+    fd = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    return fstatSync(fd).isFile() ? readFileSync(fd) : null;
   } catch {
     return null;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
   }
 }
 

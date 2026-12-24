@@ -403,8 +403,8 @@ export function canonicalEntryProblems(manifest, trackedPaths) {
 /**
  * What the test in `npm run test:run` and `--check` decide, from this
  * repository alone: every listed path exists here and has the manifest's
- * bytes, or the bytes an unexpired-or-expired waiver names. `errors` fail the
- * test; `warnings` (an expired or stale waiver) never do.
+ * bytes, or the bytes a waiver names, expired or not. `errors` fail the test;
+ * `warnings` (an expired or stale waiver) never do.
  * @param {{
  *   manifest: unknown,
  *   drift: unknown,

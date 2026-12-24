@@ -43,6 +43,13 @@ converged: a fix in one repo left the other two behind without any signal. This 
 `npm run lint` (exit 0), `npx tsc --noEmit` (exit 0), `npm run test:run` (116 files, 2545 tests), `npm run
 test:coverage` (thresholds pass), `node scripts/audit-gate.mjs` (0 violations) and `--check` (139 listed files match).
 
+### CodeQL finding on the first push, fixed
+
+CodeQL flagged two high alerts on the PR, both "Potential file system race condition": the CLI and the test read a
+listed file with `lstatSync(path).isFile()` followed by `readFileSync(path)`. Both now open the path once
+(`O_RDONLY | O_NOFOLLOW`), then `fstat` and read that descriptor, so there is no gap between the check and the read and
+a symlink is still refused.
+
 ### Decisions
 
 - **Canonical repository by package name.** `--write` and `--compare` refuse unless `package.json`'s name is
