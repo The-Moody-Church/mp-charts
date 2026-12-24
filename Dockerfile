@@ -28,10 +28,10 @@ ENV NODE_ENV=production
 # Server Action" on its next one — sign-out included.
 #
 # It arrives as a BuildKit secret so it never appears in build args, ENV or
-# `docker history`. The secret is optional: local builds, CI's `verify` job and
-# Dependabot runs have none, so the `if` falls through and Next generates a
-# throwaway per-build key. (CI's `build-scan-and-push` job, which ships the
-# image, passes it.) Next still writes the key it used into
+# `docker history`. The secret is optional: a build that has none (a local
+# build, or a CI job that passes no secrets) falls through the `if`, and Next
+# generates a throwaway per-build key. (CI's `build-scan-and-push` job, which
+# ships the image, passes it.) Next still writes the key it used into
 # .next/server/server-reference-manifest.json, so the image itself carries it
 # and the runtime env does not need it.
 # Changing the secret does NOT invalidate this layer's cache: an unchanged
@@ -74,8 +74,9 @@ COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
 
 # Create data directory for runtime config (volume mount point)
-# feature-access.json is created on first save from the Setup page;
-# loadFeatureAccess() returns safe defaults when the file doesn't exist.
+# feature-access.json is not built into the image: it is created on the volume
+# later, if at all. loadFeatureAccess() returns safe defaults when the file
+# doesn't exist.
 RUN mkdir -p data
 
 # Set correct permissions

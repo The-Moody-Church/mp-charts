@@ -38,7 +38,7 @@ export const RATE_LIMITS = {
   upload: { limit: 10, windowMs: 600_000 },
   /** Search/lookup (PII access) — 30 per minute */
   search: { limit: 30, windowMs: 60_000 },
-  /** Dashboard cache refresh — 5 per hour */
+  /** Cache refresh actions — 5 per hour */
   cacheRefresh: { limit: 5, windowMs: 3_600_000 },
 } as const satisfies Record<string, RateLimitConfig>;
 
