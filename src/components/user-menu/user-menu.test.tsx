@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor, within } from "@testing-library/rea
 import type { CurrentUserProfile } from "@/lib/dto/user-profile";
 
 /**
- * UserMenu: the app's only sign-out control.
+ * UserMenu: the shell's only sign-out control.
  *
  * What is pinned here is the sign-out SEQUENCE: the menu calls
  * `authClient.getSession()` (which re-issues the one-hour cookie cache) before
@@ -117,7 +117,9 @@ describe("UserMenu", () => {
   it("opens from the supplied trigger and offers Sign out", async () => {
     const menu = await openMenu();
 
+    // The identity header: display name and email address.
     expect(menu.getByText("Sam Ortiz")).toBeInTheDocument();
+    expect(menu.getByText("sam@example.com")).toBeInTheDocument();
     expect(menu.getByRole("menuitem", { name: /sign out/i })).toBeInTheDocument();
   });
 
@@ -209,5 +211,20 @@ describe("UserMenu", () => {
 
     await waitFor(() => expect(mockHandleSignOut).toHaveBeenCalledTimes(1));
     expect(alertSpy).not.toHaveBeenCalled();
+  });
+
+  describe("identity header fallbacks", () => {
+    it("falls back to First_Name when Nickname is absent", async () => {
+      const menu = await openMenu(undefined, { ...profile, Nickname: "" });
+
+      expect(menu.getByText("Samuel Ortiz")).toBeInTheDocument();
+    });
+
+    it("renders without an email address", async () => {
+      const menu = await openMenu(undefined, { ...profile, Email_Address: null });
+
+      expect(menu.getByText("Sam Ortiz")).toBeInTheDocument();
+      expect(menu.getByRole("menuitem", { name: /sign out/i })).toBeInTheDocument();
+    });
   });
 });

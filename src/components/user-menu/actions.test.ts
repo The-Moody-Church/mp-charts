@@ -128,8 +128,14 @@ describe('handleSignOut', () => {
   describe('id_token_hint', () => {
     // Without it MP ignores post_logout_redirect_uri and leaves the user on its
     // own logged-out page. See src/lib/auth-endsession.ts.
+    //
+    // Every sign-out that goes without the hint logs the same
+    // "[signout] id_token_hint omitted (<reason>)" line, so that its ABSENCE on
+    // a stranded sign-out proves the app sent the hint.
 
     it('sends the ID token captured at sign-in, and says nothing', async () => {
+      // The positive control for the cases below: "no warning" must mean
+      // "hint sent", so the happy path has to be silent.
       rememberIdToken(GUID, 'id.token.jwt');
       mockGetSession.mockResolvedValue(signedIn);
 
@@ -149,9 +155,14 @@ describe('handleSignOut', () => {
 
       expect(mockSignOut).toHaveBeenCalledTimes(1);
       expect(redirectedTo().searchParams.has('id_token_hint')).toBe(false);
+      expect(mockRedirect).toHaveBeenCalledWith(expect.not.stringContaining('id_token_hint'));
       // client_id is still sent (on MP it does not replace the hint).
       expect(redirectedTo().searchParams.get('client_id')).toBe('TM.Widgets');
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining('id_token_hint omitted (no-session)'));
+      // Exactly one line, and it is the "hint omitted" one.
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('[signout] id_token_hint omitted (no-session)')
+      );
     });
 
     it('never lets a failed lookup block sign-out, and warns like every other no-hint path', async () => {
@@ -162,20 +173,36 @@ describe('handleSignOut', () => {
 
       expect(mockSignOut).toHaveBeenCalledTimes(1);
       expect(redirectedTo().searchParams.has('id_token_hint')).toBe(false);
-      expect(error).toHaveBeenCalledWith(
-        'signout.idToken.lookup',
-        expect.objectContaining({ name: 'TypeError' })
-      );
+      expect(mockRedirect).toHaveBeenCalledWith(expect.not.stringContaining('id_token_hint'));
+      // The error itself is still logged, reduced to name and message.
+      expect(error).toHaveBeenCalledWith('signout.idToken.lookup', {
+        name: 'TypeError',
+        message: 'boom',
+      });
       // The same "hint omitted" line as every other no-hint path, so its
       // absence from the log really does mean the hint was sent.
       expect(warn).toHaveBeenCalledTimes(1);
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining('id_token_hint omitted (lookup-failed)'));
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('[signout] id_token_hint omitted (lookup-failed)')
+      );
       // And the token itself is never logged.
       const logged = [...warn.mock.calls, ...error.mock.calls]
         .flat()
         .map((arg) => (typeof arg === 'string' ? arg : JSON.stringify(arg)))
         .join(' ');
       expect(logged).not.toContain('id.token.jwt');
+    });
+
+    it('never logs the token', async () => {
+      // The happy path: the token is found and sent, and appears in no log line.
+      rememberIdToken(GUID, 'secret.jwt.value');
+      mockGetSession.mockResolvedValue(signedIn);
+
+      await handleSignOut();
+
+      expect(redirectedTo().searchParams.get('id_token_hint')).toBe('secret.jwt.value');
+      const logged = JSON.stringify([...warn.mock.calls, ...error.mock.calls]);
+      expect(logged).not.toContain('secret.jwt.value');
     });
   });
 });

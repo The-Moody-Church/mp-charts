@@ -120,7 +120,7 @@ describe('contact-logs actions', () => {
       mockCreateContactLog.mockResolvedValueOnce({ Contact_Log_ID: 1 });
       await createContactLog({ ...validInput, Made_By: 999 } as never);
 
-      expect(mockCreateContactLog).toHaveBeenCalledWith(expect.anything(), 99);
+      expect(mockCreateContactLog).toHaveBeenCalledWith(expect.objectContaining({ Made_By: 999 }), 99);
     });
 
     it('returns nothing to the browser, not the MP row', async () => {
@@ -200,12 +200,40 @@ describe('contact-logs actions', () => {
       await expect(updateContactLog(1, { Notes: 'Updated' })).rejects.toThrow(
         'You can only edit contact logs that you created'
       );
+      expect(mockUpdateContactLog).not.toHaveBeenCalled();
     });
 
     it('should throw when log entry not found', async () => {
       mockGetContactLogById.mockResolvedValueOnce(null);
 
       await expect(updateContactLog(1, { Notes: 'Updated' })).rejects.toThrow('Failed to update contact log');
+    });
+  });
+
+  /**
+   * A server action's arguments arrive over the wire with their TypeScript
+   * types erased, so a "number" can be the string "1 OR 1=1". A guard like
+   * `!id || id <= 0` lets that through: a non-empty string is truthy, and
+   * `"1 OR 1=1" <= 0` is `NaN <= 0` === false. The value would then reach a
+   * `Col = ${id}` filter interpolation in the service. sanitizeId refuses it.
+   */
+  describe('type-erased ID arguments', () => {
+    it.each(['1 OR 1=1', '0', '-1', 'abc'])(
+      'updateContactLog refuses %s without touching the service',
+      async (bad) => {
+        await expect(updateContactLog(bad as never, { Notes: 'x' })).rejects.toThrow(
+          'Failed to update contact log'
+        );
+        expect(mockUpdateContactLog).not.toHaveBeenCalled();
+        expect(mockGetContactLogById).not.toHaveBeenCalled();
+      }
+    );
+
+    it('passes a digits-only string through as a number', async () => {
+      mockGetContactLogById.mockResolvedValueOnce({ Contact_Log_ID: 42, Made_By: 99 });
+      mockUpdateContactLog.mockResolvedValueOnce({ Contact_Log_ID: 42 });
+      await updateContactLog('42' as unknown as number, { Notes: 'x' });
+      expect(mockGetContactLogById).toHaveBeenCalledWith(42);
     });
   });
 
@@ -225,6 +253,16 @@ describe('contact-logs actions', () => {
       expect(mockCreateContactLog).toHaveBeenCalledWith(
         expect.not.objectContaining({ Made_By: expect.anything() }),
         99
+      );
+    });
+
+    it('sends only the four form fields, no null link fields', async () => {
+      mockCreateContactLog.mockResolvedValueOnce({ Contact_Log_ID: 1 });
+
+      await createAutoContactLog(42, 1, 'User viewed the profile');
+
+      expect(Object.keys(mockCreateContactLog.mock.calls[0][0]).sort()).toEqual(
+        ['Contact_Date', 'Contact_ID', 'Contact_Log_Type_ID', 'Notes']
       );
     });
 
@@ -272,6 +310,8 @@ describe('contact-logs actions', () => {
  */
 describe('type-erased ID rejection (sanitizeId at the action boundary)', () => {
   beforeEach(() => {
+    // Without this, "not called" below would be judged on the previous test's calls.
+    vi.clearAllMocks();
     mockRequireFeatureAccess.mockResolvedValue({ user: { id: 'user-1' } });
     mockGetMpUserId.mockReturnValue(77);
   });
@@ -286,8 +326,8 @@ describe('type-erased ID rejection (sanitizeId at the action boundary)', () => {
 
 /**
  * N11 / upstream defd338: the module exposes exactly the actions the UI
- * imports. deleteContactLog, getContactLogsByContactId (a general-tier
- * duplicate of the search-tier contact-lookup-details read) and
+ * imports. deleteContactLog, getContactLogsByContactId (a duplicate of the
+ * contact-lookup-details read) and
  * getContactLogById (any log's Notes by sequential ID) were removed; every
  * export of a 'use server' module is a potential POST endpoint.
  */
@@ -306,7 +346,7 @@ describe('module surface', () => {
 /**
  * upstream defd338 (adapted): catch blocks log errorForLog(error), one line
  * with control characters stripped, never the raw Error (CodeQL
- * js/log-injection; .claude/rules/security.md "Log caught errors").
+ * js/log-injection; .claude/rules/security.md).
  */
 describe('error logging is one safe line', () => {
   const forged = new Error('boom\r\n[forged] admin signed in');
