@@ -5,7 +5,7 @@ import { join } from "path";
 // Batch 6: SessionGuard must wrap the whole (web) shell, inside Providers (it
 // reads no context today, but the warning renders above the page) and around
 // the Header and every page. Layouts have no unit tests (testing.md), so this
-// pins the nesting in the source, as feature-page-gates.test.ts does for N10.
+// pins the nesting in the source.
 const src = readFileSync(join(process.cwd(), "src/app/(web)/layout.tsx"), "utf-8");
 
 describe("(web) layout wraps the shell in SessionGuard", () => {

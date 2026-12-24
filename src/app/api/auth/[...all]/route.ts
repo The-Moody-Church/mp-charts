@@ -140,9 +140,11 @@ async function isAllowedSignInSocialBody(request: NextRequest): Promise<boolean>
   // would have read the raw JSON — letting keys past it. Exactly
   // `application/json` (parameters allowed) is what our client sends. Node's
   // HTTP parser keeps only the FIRST Content-Type line of a repeated header,
-  // so this filter and better-call read the same value; a comma-joined value
-  // (Fetch Headers semantics, or an intermediary that merges repeated headers)
-  // is refused by the ',' check.
+  // so this filter and better-call read the same value (measured 2026-09-29
+  // on a standalone build: json then form is parsed as JSON by both; form
+  // then json is 404). A comma-joined value (Fetch Headers semantics, or an
+  // intermediary that merges repeated headers) is refused by the ',' check
+  // (pinned in route.test.ts).
   //
   // Matched with an anchored regex, NOT `.trim()`: `Headers` has already
   // stripped the HTTP whitespace (space, tab, CR, LF) around the value, but

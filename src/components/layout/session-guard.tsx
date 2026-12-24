@@ -117,8 +117,8 @@ import { hasUnsavedChanges, trackTypedInput } from "@/lib/unsaved-changes";
  * Initial null, pending, refetching and error never act.
  *
  * THE WARNING IS A RADIX AlertDialog, ALWAYS OPEN WHILE HOLDING. The edits are
- * often inside a modal Radix Dialog (the contact-log note, the journey and
- * compliance detail modals, the transition dialog). A modal Dialog sets
+ * often inside a modal Radix Dialog (the contact-log note, and the app's own
+ * detail and confirmation dialogs). A modal Dialog sets
  * `body { pointer-events: none }`, aria-hides everything outside its portal and
  * traps focus, so a plain banner rendered beside it could not be clicked or
  * focused; and a click on that banner would count as a click OUTSIDE the

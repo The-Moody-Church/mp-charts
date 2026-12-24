@@ -1,8 +1,7 @@
 /**
  * The subset of a household member record this sort needs. Declared structurally
  * rather than importing HouseholdMember from the DTO barrel, so this stays a pure,
- * dependency-free helper (same convention as MilestoneSource in
- * journey-tools-config-types.ts).
+ * dependency-free helper.
  */
 export interface HouseholdSortable {
   Contact_ID: number;

@@ -133,10 +133,11 @@ export async function createAutoContactLog(
       throw new Error("Unable to determine user User_ID for audit logging");
     }
 
-    // React Flight args are type-erased — a "number" can arrive as a string.
-    // These two come straight from client components
-    // (contact-links.tsx, contact-lookup-details.tsx) and were previously
-    // passed through unvalidated.
+    // React Flight args are type-erased. These two come straight from client
+    // components (contact-links.tsx, contact-lookup-details.tsx). Before this,
+    // only the service's Zod schema (z.number().int()) checked them: it rejected
+    // strings and floats but let 0 and negatives through. They go into a POST
+    // body, not a filter, so this is input hygiene rather than an injection fix.
     contactId = sanitizeId(contactId);
     contactLogTypeId = sanitizeId(contactLogTypeId);
 

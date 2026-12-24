@@ -10,11 +10,11 @@ import Link from "next/link";
 /**
  * Sign-out from the error page (upstream MPNext f3cb739, adapted). When this
  * boundary renders, the header's user menu may be gone with the rest of the
- * page, and a staff member on a shared PC must still be able to leave. It calls
- * the same server action as the user menu; `handleSignOut` keeps its
- * `redirect()` outside any catch, so nothing here needs to rethrow it.
- * Upstream also added sign-out to the ROOT error boundary; ours covers only
- * /signin, /auth-error and /session-error, which have no session to end.
+ * page, and someone on a shared PC must still be able to leave. It calls the
+ * same server action as the user menu; `handleSignOut` keeps its `redirect()`
+ * outside any catch, so nothing here needs to rethrow it. Upstream also added
+ * sign-out to the ROOT error boundary; ours covers only /signin, /auth-error
+ * and /session-error, which have no session to end.
  */
 function SignOutButton() {
   return (
