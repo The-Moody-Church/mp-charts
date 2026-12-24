@@ -300,7 +300,8 @@ describe("every Server Action export has a non-test importer", () => {
     // would pass vacuously.
     expect(serverModules.length).toBeGreaterThanOrEqual(10);
     expect(serverModules.map((m) => rel(m.file))).toContain("src/components/contact-logs/actions.ts");
-    // Not 'use server' on purpose (its helpers take raw FormData; N3 follow-up).
+    // Not 'use server' on purpose: its exports are helpers, not endpoints (N3
+    // follow-up).
     expect(serverModules.map((m) => rel(m.file))).not.toContain("src/components/shared-actions/processing.ts");
   });
 

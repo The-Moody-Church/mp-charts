@@ -6,7 +6,7 @@ import { serviceCache, CACHE_TTL } from '@/lib/service-cache';
 /**
  * Cached dataset of all contacts for search.
  * Revalidates every 6 hours, serving the old value while it regenerates. No hard
- * expiry: `stale` is the client router's (see .claude/rules/caching.md).
+ * expiry: `stale` is the client router's window (see cache-handler.js).
  *
  * Uses serviceCache as a safety net — guarantees instant responses even if
  * the 'use cache' framework blocks or misses. See src/lib/service-cache.ts.

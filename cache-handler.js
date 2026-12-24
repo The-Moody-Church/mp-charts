@@ -9,11 +9,12 @@
  * revalidate: -1, which tells the framework to serve it instantly while
  * revalidating in the background.
  *
- * There is no 30h ceiling. Our cacheLife() calls pass no `expire`, so Next
- * fills in the default profile's (INFINITE_CACHE), and an entry ends only on
- * LRU eviction, tag expiry or a restart. `stale` is the client router's
- * staleness, not a server window. Pass `expire` explicitly if a hard ceiling
- * is ever wanted; the check in get() honours it.
+ * `revalidate` + `stale` is not an expiry: there is no 30h ceiling. A
+ * cacheLife() call that passes no `expire` gets the default profile's from
+ * Next (INFINITE_CACHE), so its entry ends only on LRU eviction, tag expiry or
+ * a restart. `stale` is the client router's staleness, not a server window. A
+ * call that wants a hard ceiling passes `expire` explicitly; the check in
+ * get() honours it.
  *
  * Configured via next.config.ts → cacheHandlers.default
  */
@@ -65,9 +66,9 @@ module.exports = {
     const entry = privateEntry.entry;
     const now = performance.timeOrigin + performance.now();
 
-    // Honour an explicit `expire`. Ours set none, so Next supplies
-    // INFINITE_CACHE and this never fires. The 5× revalidate fallback only
-    // applies if the framework ever omits the field.
+    // Honour an explicit `expire`. For a cacheLife() call that sets none, Next
+    // supplies INFINITE_CACHE and this never fires. The 5× revalidate fallback
+    // only applies if the framework ever omits the field.
     const expireSeconds = entry.expire ?? (entry.revalidate * 5);
     if (expireSeconds && now > entry.timestamp + expireSeconds * 1000) {
       debug?.('get', cacheKey, 'expired (past expire window)');

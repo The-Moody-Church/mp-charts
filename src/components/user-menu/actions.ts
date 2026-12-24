@@ -99,8 +99,8 @@ function warnNoHint(
  * Callers: the user menu, which still refreshes the session cookie cache
  * through `GET /api/auth/get-session` first (`refreshSessionCookie` in
  * `user-menu.tsx` — a cheap backup, no longer required: this action reads the
- * shared store once the cache has lapsed), and `/session-error` (see
- * `findMpIdToken`).
+ * shared store once the cache has lapsed), `/session-error` (see
+ * `findMpIdToken`) and the `(web)` error boundary's Sign out button.
  */
 export async function handleSignOut() {
   const requestHeaders = await headers();

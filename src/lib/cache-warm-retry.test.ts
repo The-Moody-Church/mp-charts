@@ -21,7 +21,7 @@ describe('requestWarm', () => {
     await expect(requestWarm(URL, vi.fn().mockResolvedValue(answer({ success: true })))).resolves.toBe('ok');
   });
 
-  // The route answers 200 with success: false when an entry failed (#304), so
+  // The route answers 200 with success: false when an entry failed, so
   // res.ok alone is not "warmed".
   it('is partial on HTTP 200 with success: false, or a body it cannot read', async () => {
     await expect(requestWarm(URL, vi.fn().mockResolvedValue(answer({ success: false })))).resolves.toBe('partial');
