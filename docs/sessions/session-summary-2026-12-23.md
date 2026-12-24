@@ -30,18 +30,21 @@ converged: a fix in one repo left the other two behind without any signal. This 
   `.env.example`, `.gitignore`, `scripts/audit-allowlist.json`, the build and CodeQL workflows, `dependabot.yml`, the
   landing and admin pages, the two per-app `'use server'` files with their tests, the guard's own two data files, and
   markdown, `.claude/` and `docs/`.
-- **98 pending entries** (97 paths and the `models/` glob), by family: comments 32, tests 15, tooling 10,
-  authorization 6, services and shell 27, auth and proxy 8. "comments" was measured, not assumed: those files print
+- **98 pending entries** (97 paths and the `models/` glob), by family: comments 32, tests 14, tooling 10,
+  authorization 7, services and shell 27, auth and proxy 8 (after the review fix below: `src/lib/rate-limit.test.ts`
+  was first filed under tests). "comments" was measured, not assumed: those files print
   the same code in all three once comments are stripped (TypeScript printer), and the Dockerfile matches once comment
   lines are removed. Two of the 32 also differ in the layout of one statement.
 - `--compare` after seeding: (a) 0, (c) 0, no waivers, and (b) 17: same-path files that exist in both siblings and
-  not here. They cannot be named in this public repository, so `--compare` exits 1 until a sibling-only list exists.
+  not here. They cannot be named in this public repository, so `--compare` cannot exit 0 until a sibling-only list
+  exists. Since the review fixes it exits 3 for that state and 1 only for drift.
   Of the 571 paths under the `models/` glob, 544 are identical in all three.
 
 ### Checks
 
-`npm run lint` (exit 0), `npx tsc --noEmit` (exit 0), `npm run test:run` (116 files, 2545 tests), `npm run
-test:coverage` (thresholds pass), `node scripts/audit-gate.mjs` (0 violations) and `--check` (139 listed files match).
+After the review fixes: `npm run lint` (exit 0), `npx tsc --noEmit` (exit 0), `npm run test:run` (116 files, 2578
+tests; 113 in the guard's file), `npm run test:coverage` (thresholds pass), `node scripts/audit-gate.mjs` (0 violations)
+and `--check` (139 listed files match).
 
 ### CodeQL finding on the first push, fixed
 
@@ -49,6 +52,54 @@ CodeQL flagged two high alerts on the PR, both "Potential file system race condi
 listed file with `lstatSync(path).isFile()` followed by `readFileSync(path)`. Both now open the path once
 (`O_RDONLY | O_NOFOLLOW`), then `fstat` and read that descriptor, so there is no gap between the check and the read and
 a symlink is still refused.
+
+### Review fixes (2026-12-24)
+
+Two reviewers reproduced 20 findings on the first version (2 serious, 18 minor, several of them the same gap seen
+twice). Each was reproduced again on scratch clones of the three repositories before it was touched, and each code
+fix has a test that fails on the code before it (34 unit tests against the old lib, all 10 end-to-end tests against
+the old CLI). The test file now also runs the CLI end to end on three throwaway git repositories under the system's
+temporary directory: real commits, exit codes, symlinks, a file mode, skip-worktree, an inherited `GIT_DIR`.
+
+Fixed in code:
+
+- **The check passed with nothing listed** (serious). `--check` and the test now fail on an empty `files` and on a
+  `files` without one of four `REQUIRED_LISTED` paths, so a bad conflict resolution or a hand edit cannot turn the
+  guard off. Where git can list tracked files, a listed path must be tracked. What is left (a single line removed or
+  rehashed by hand, floor intact) cannot be seen from one repository; CLAUDE.md says so and gives `--compare` its
+  place before merge.
+- **`--compare` could not tell drift from the 17 sibling-only paths**: exit 1 is drift, exit 3 is "no drift, only
+  paths the siblings have and mp-charts does not", and the last line counts the two apart.
+- **Waivers**: one dated more than 14 days ahead warns in the test and is a `--compare` finding; every waiver in force
+  is listed in its own counted section. Expiry dates are UTC, now documented.
+- **`--compare` also reports** a listed path whose file mode differs between clones, a tracked symlink at a shared
+  path, and a sibling that has the manifest without the guard's files. Its first line gives each clone's branch and
+  distance from its upstream; a detached or behind clone is noted (also by `--write`).
+- **`--write` also refuses** skip-worktree or assume-unchanged files, a listed path that became a symlink (it was
+  dropped as "gone"), a shared file whose name cannot be written (it was skipped without a word), two clones
+  reporting one HEAD, and a symlinked `shared-manifest.json` (it wrote through the link; it now writes a new file and
+  renames it into place).
+- **git is run without the `GIT_*` location variables**, so a hook or `git rebase --exec` no longer makes every clone
+  read as mp-charts.
+- **Reading files**: a path that reaches its file through a symlinked directory is refused, `.git` is refused in any
+  capitalisation, and the test reads files with the CLI's own function, so `--check` and the test cannot part. In
+  mp-charts `--check` now fails, as the test did, when git cannot list tracked files.
+- **A CRLF checkout** gets an error that names line endings instead of 133 bare hash mismatches.
+- **Two pending reasons** were wrong: `src/lib/rate-limit.test.ts` tests code that converges in the authorization
+  settlement, so it moved there (a new test keeps a `tests` entry from sitting beside heavier pending code), and the
+  `audit-nightly.yml` reason now says the differing copy is this repo's.
+
+Decided and documented, not coded:
+
+- **Dependabot** (serious). It rewrites two listed files, and two more once they converge. They stay listed: the
+  rule is that a listed file changes in all three or not at all, Node patch bumps already go into all the apps
+  together by hand, and an exemption would have to grow with every converged workflow. The procedure for a bot PR is
+  in CLAUDE.md, and the test's error message points to it.
+- **`--write` still refuses a hand-edited manifest** in a dirty tree. The brief asks for clean trees without
+  exception. CLAUDE.md now gives the two sequences: a list edit deletes the `files` line in the same commit, and a
+  converged change to a listed file is one red commit followed by the manifest commit.
+- **No `.gitattributes`**. `* -text` would settle line endings for good, but it changes checkout behaviour for the
+  whole repository and would have to land in all three. Left for the owner; the guard documents and detects it.
 
 ### Decisions
 

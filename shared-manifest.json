@@ -270,10 +270,6 @@
       "reason": "tests: test-only drift; the code under test is already shared or differs only in comments."
     },
     {
-      "glob": "src/lib/rate-limit.test.ts",
-      "reason": "tests: test-only drift; the code under test is already shared or differs only in comments."
-    },
-    {
       "glob": "src/test-only-imports.test.ts",
       "reason": "tests: test-only drift; the code under test is already shared or differs only in comments."
     },
@@ -287,7 +283,7 @@
     },
     {
       "glob": ".github/workflows/audit-nightly.yml",
-      "reason": "tooling: the nightly audit workflow; one app's setup steps differ."
+      "reason": "tooling: the nightly audit workflow; the copy in mp-charts differs in its permissions block and its Node setup step."
     },
     {
       "glob": "eslint.config.mjs",
@@ -340,6 +336,10 @@
     {
       "glob": "src/lib/authorization.ts",
       "reason": "authorization: converges in the authorization settlement, with a sign-in soak in all three."
+    },
+    {
+      "glob": "src/lib/rate-limit.test.ts",
+      "reason": "authorization: test of a file in the authorization settlement; converges with it."
     },
     {
       "glob": "src/lib/rate-limit.ts",
