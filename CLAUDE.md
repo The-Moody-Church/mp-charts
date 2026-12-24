@@ -48,6 +48,41 @@ needed the one entry. The gate keeps its `production_via_optional_peer` support 
 `npm run check:standalone` (`scripts/check-standalone.mjs`, after the build in CI `verify` and in the Dockerfile)
 still fails if the server build ships any npm file outside the production graph without optional peers.
 
+## Shared-file guard
+
+mp-charts, mp-senior-care and event-manager carry copies of one stack and are being converged so that every shared
+file is byte-identical in all three, ahead of a move into one repository. `shared-manifest.json` pins the sha256 of
+each shared path (raw bytes: a CRLF or a trailing newline is a difference). `scripts/shared-manifest-lib.test.ts` runs
+in `npm run test:run`, so in CI's `verify` job before any image build, and fails when a listed file here is missing or
+has other bytes. **mp-charts is the source**: the manifest is generated here and the siblings commit the same file.
+Rule and reasons: the header of `scripts/shared-manifest-lib.mjs`.
+
+- **A listed file changes in all three repos or not at all.** Make the change here and in both siblings, run
+  `--write` here, commit the manifest, and copy it to the siblings. `node scripts/shared-manifest.mjs --check` is what
+  the test does.
+- **`--compare <mp-senior-care clone> <event-manager clone>`** (read-only) reports what one repo's CI cannot see:
+  (a) listed paths that differ or are missing in a clone, (b) same-path tracked files in two or more clones that are on
+  no list, (c) a sibling whose own manifest differs from this one, plus expired waivers. Exit 1 on any finding. Run it
+  before merging a convergence PR.
+- **`--write <mp-senior-care clone> <event-manager clone>`** regenerates `files` and `source` (the commit of each
+  clone it hashed). It refuses outside mp-charts, on a tree with uncommitted changes to tracked files, and when a
+  listed path has drifted: it never drops a listed path on its own. Only tracked files are read.
+- **`exempt` and `pending`** are edited by hand, and every entry needs a reason. `exempt` is for files that are
+  per-app by design or generated. `pending` is for same-path files that still differ; its reason starts with the
+  family that will converge it (`comments`, `tests`, `tooling`, `authorization`, `services and shell`,
+  `auth and proxy`). Neither is hash-checked. A pending path named without a wildcard is listed by the next `--write`
+  once it is identical in all three; the generated `models/` directory is one pending glob, because the generator
+  writes a timestamp and the three only match by copying. A path that is listed and also matches an exempt or pending
+  entry fails the test.
+- **Hotfix in one repo**: add `{ path, sha256, reason, pr, expires }` to that repo's `shared-drift.json` (normally
+  `[]`). The file passes while its bytes hash to the waiver's value. An expired waiver is a warning in the test output
+  and a finding in `--compare`, never a test failure: a date must not block an urgent deploy. To close it, port the
+  change to the other two, run `--write`, and delete the waiver.
+- **This repo is public and the siblings are private.** The manifest may name only paths that exist in mp-charts: in
+  mp-charts the test fails on an exempt or pending entry that matches no tracked file here. Never write a path that
+  only the siblings have, or anything copied from them, into a tracked file, a commit message or a PR. `--compare`
+  prints such paths to the terminal only.
+
 ## Architecture
 
 - **Auth**: Better Auth (`better-auth@~1.7`, range `>=1.7.18 <1.8.0`) with Ministry Platform OAuth via the `genericOAuth` plugin (`src/lib/auth.ts`), which 1.7 registers as a first-class social provider. Sign-in is `authClient.signIn.social({ provider: MP_PROVIDER_ID })`; the callback is `/api/auth/callback/ministryplatform` — **our providerId has no hyphen**, upstream MPNext's `ministry-platform` is not ours. The sign-in OIDC client is **`TM.Widgets`** (`OIDC_CLIENT_ID`); `MPNext` (`MINISTRY_PLATFORM_CLIENT_ID`) is only the server-to-server data client
