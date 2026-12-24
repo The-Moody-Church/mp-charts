@@ -57,8 +57,8 @@ a symlink is still refused.
 
 Two reviewers reproduced 20 findings on the first version (2 serious, 18 minor, several of them the same gap seen
 twice). Each was reproduced again on scratch clones of the three repositories before it was touched, and each code
-fix has a test that fails on the code before it (34 unit tests against the old lib, all 10 end-to-end tests against
-the old CLI). The test file now also runs the CLI end to end on three throwaway git repositories under the system's
+fix has a test that fails on the code before it (26 unit tests against the old lib's behaviour, all 10 end-to-end
+tests against the old CLI, and one against the old manifest). The test file now also runs the CLI end to end on three throwaway git repositories under the system's
 temporary directory: real commits, exit codes, symlinks, a file mode, skip-worktree, an inherited `GIT_DIR`.
 
 Fixed in code:
