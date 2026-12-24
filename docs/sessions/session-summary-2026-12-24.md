@@ -101,7 +101,7 @@ match).
   copies).
 - The remaining families: tests, tooling, authorization, services and shell, auth and proxy.
 
-## Stage 1 batch 2: test convergence in 9 shared test files — PR OPEN, not merged
+## Stage 1 batch 2: test convergence in 9 shared test files — PR OPEN (#356), not merged
 
 Branch `chore/stage1-test-convergence`. Test files only; no behaviour change; no non-test file changed.
 
