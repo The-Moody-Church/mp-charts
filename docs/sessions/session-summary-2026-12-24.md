@@ -1,6 +1,6 @@
 # Session summary — 2026-12-24
 
-## Stage 1 batch 1: comment convergence in 16 shared files — PR OPEN (#354), not merged
+## Stage 1 batch 1: comment convergence in 16 shared files — COMPLETED (#354, merged 2026-12-24)
 
 Branch `chore/stage1-comment-convergence`. Comment text only; no behaviour change.
 
@@ -100,3 +100,7 @@ match).
 - Merge the three PRs together, then run `--compare` and `--write` and commit the manifest (mp-charts first, then the
   copies).
 - The remaining families: tests, tooling, authorization, services and shell, auth and proxy.
+
+## Shared-file manifest regenerated after batch 1 — PR OPEN, not merged
+
+With the batch's converged files on all three mains, `node scripts/shared-manifest.mjs --write` moved 34 paths from `pending` to `files`: 173 listed, 22 exempt entries, 64 pending entries. `--compare` reported no drift before the write and `--check` passes on the 173. The same manifest bytes go to mp-senior-care and event-manager next.
