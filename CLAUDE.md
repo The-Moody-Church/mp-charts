@@ -48,6 +48,69 @@ needed the one entry. The gate keeps its `production_via_optional_peer` support 
 `npm run check:standalone` (`scripts/check-standalone.mjs`, after the build in CI `verify` and in the Dockerfile)
 still fails if the server build ships any npm file outside the production graph without optional peers.
 
+## Shared-file guard
+
+mp-charts, mp-senior-care and event-manager carry copies of one stack and are being converged so that every shared
+file is byte-identical in all three, ahead of a move into one repository. `shared-manifest.json` pins the sha256 of
+each shared path (raw bytes: a CRLF or a trailing newline is a difference). `scripts/shared-manifest-lib.test.ts` runs
+in `npm run test:run`, so in CI's `verify` job before any image build, and fails when a listed file here is missing or
+has other bytes. **mp-charts is the source**: the manifest is generated here and the siblings commit the same file.
+Rule and reasons: the header of `scripts/shared-manifest-lib.mjs`.
+
+- **A listed file changes in all three repos or not at all.** Commit the same change in all three (branches are
+  fine), run `--write` here against those checkouts, commit the manifest, and copy it to the siblings. `--write` needs
+  clean trees, so the commit that changes the file comes first and fails `verify` on its own (its hash is stale); the
+  manifest commit after it turns the branch green. That one red run is expected. **A hash is never edited by hand.**
+  `node scripts/shared-manifest.mjs --check` is what the test does.
+- **Dependabot rewrites listed files**: `Dockerfile.dev` (the Node patch tag) and
+  `.github/workflows/sync-issues-to-ideas.yml` (action versions) today, and `Dockerfile` and
+  `.github/workflows/audit-nightly.yml` once they converge. Such a bot PR fails `verify` in each repo, and that is the
+  guard working: the bump goes into all three together, as Node patch bumps already do. Take the same bump in all
+  three (one hand-made branch each, or a commit on each bot branch), run `--write` here with the three clones on those
+  commits, push the manifest commit to the mp-charts branch and copy the manifest onto the two sibling branches. A bot
+  cannot run `--write`; do not waive a bot bump and do not edit the hash to get it green.
+- **What CI here cannot see.** The test needs no sibling clone, so it cannot tell a regenerated manifest from a
+  hand-edited one. It has a floor: an empty `files` fails, and so does a `files` without one of the `REQUIRED_LISTED`
+  paths (in the lib), so a bad conflict resolution cannot turn the guard off. Past that floor, a `files` line that was
+  removed or rehashed by hand passes CI here. So: **a diff to `files` or `source` must be the output of `--write`, and
+  `--compare` runs before merging any PR that touches `shared-manifest.json` or a listed file**, and before each
+  convergence merge.
+- **`--compare <mp-senior-care clone> <event-manager clone>`** (read-only) reports (a) listed paths that differ or are
+  missing in a clone, or whose file mode differs (the hash covers bytes only), (b) same-path tracked files in two or
+  more clones that are on no list, (c) a sibling whose own manifest differs from this one, or that has the manifest
+  without the guard's three files (its CI then checks nothing), (w) waivers that are expired or dated too far ahead,
+  and (v) the waivers in force. **Exit 1 means drift. Exit 3 means no drift, and the only findings are same-path files
+  that the siblings have and mp-charts does not**: they cannot be named in this public repo, so until they have a list
+  of their own, 3 is the normal result and a wrapper gates on 1. Its first line says which commit and branch each
+  clone is on and how far it is from its upstream as last fetched; a detached or behind clone is noted, and judged as
+  checked out.
+- **`--write <mp-senior-care clone> <event-manager clone>`** regenerates `files` and `source` (the commit of each
+  clone it hashed). Only tracked files are read, from the working tree. It refuses outside mp-charts; on a tree with
+  uncommitted changes to tracked files (a hand-edited manifest included: commit it first) or with skip-worktree or
+  assume-unchanged files; when a listed path has drifted or become a symlink (it never drops a listed path on its
+  own); and when `shared-manifest.json` is itself a symlink.
+- **`exempt` and `pending`** are edited by hand, and every entry needs a reason. `exempt` is for files that are
+  per-app by design or generated. `pending` is for same-path files that still differ; its reason starts with the
+  family that will converge it (`comments`, `tests`, `tooling`, `authorization`, `services and shell`,
+  `auth and proxy`), and a test file belongs to the family of the code it tests unless that code is shared or differs
+  only in comments. Neither is hash-checked. A pending path named without a wildcard is listed by the next `--write`
+  once it is identical in all three; the generated `models/` directory is one pending glob, because the generator
+  writes a timestamp and the three only match by copying. A path that is listed and also matches an exempt or pending
+  entry fails the test, so **to move a listed path to `pending` or `exempt`, add the entry and delete the path's
+  `files` line in the same commit**; `--write` must then say "already up to date".
+- **Hotfix in one repo**: add `{ path, sha256, reason, pr, expires }` to that repo's `shared-drift.json` (normally
+  `[]`). The file passes while its bytes hash to the waiver's value. `expires` is a UTC date at most 14 days ahead. An
+  expired waiver, or one dated further ahead than that, is a warning in the test output and a finding in `--compare`,
+  never a test failure: a date must not block an urgent deploy. To close it, port the change to the other two, run
+  `--write`, and delete the waiver.
+- **The guard hashes the working tree, so it needs the committed bytes on disk.** None of the three repos has a
+  `.gitattributes`; a checkout with `core.autocrlf=true` (the Git for Windows default) turns LF into CRLF and fails
+  every text file, and the error says so. Check out with `core.autocrlf` off.
+- **This repo is public and the siblings are private.** The manifest may name only paths that exist in mp-charts: in
+  mp-charts the test fails on an exempt or pending entry that matches no tracked file here. Never write a path that
+  only the siblings have, or anything copied from them, into a tracked file, a commit message or a PR. `--compare`
+  prints such paths to the terminal only.
+
 ## Architecture
 
 - **Auth**: Better Auth (`better-auth@~1.7`, range `>=1.7.18 <1.8.0`) with Ministry Platform OAuth via the `genericOAuth` plugin (`src/lib/auth.ts`), which 1.7 registers as a first-class social provider. Sign-in is `authClient.signIn.social({ provider: MP_PROVIDER_ID })`; the callback is `/api/auth/callback/ministryplatform` — **our providerId has no hyphen**, upstream MPNext's `ministry-platform` is not ours. The sign-in OIDC client is **`TM.Widgets`** (`OIDC_CLIENT_ID`); `MPNext` (`MINISTRY_PLATFORM_CLIENT_ID`) is only the server-to-server data client
