@@ -716,6 +716,7 @@ describe("compareClones (--compare)", () => {
     const lines = formatCompare(result);
     expect(lines).toContain("  in mp-charts (1): run --write if identical, else add a pending or exempt entry with a reason");
     expect(lines).toContain("    src/lib/new-shared.ts  [mp-charts, mp-senior-care, event-manager; differ]");
+    expect(lines).toContain("  in the sibling clones only (1): these cannot be named in the public manifest of mp-charts; they wait for the sibling-only list");
     expect(lines).toContain("    src/lib/sibling-only.ts  [mp-senior-care, event-manager; identical]");
     expect(lines.at(-1)).toBe("RESULT: 2 finding(s).");
   });
@@ -841,7 +842,10 @@ describe("this repository's shared files", () => {
 
   it("every path listed in shared-manifest.json exists here with the listed bytes (or a waiver's)", () => {
     // An expired waiver is printed, loudly, and never fails: a date must not block an urgent deploy.
-    for (const warning of result.warnings) console.warn(`::warning::${warning}`);
+    // Written straight to stderr, not console.warn: Vitest's `agent` reporter (on automatically for
+    // AI coding agents) hides console output from passing tests, and this must be seen every time.
+    // `::warning::` makes it an annotation on the GitHub Actions run.
+    for (const warning of result.warnings) process.stderr.write(`\n::warning::${warning}\n`);
     expect(result.errors).toEqual([]);
     expect(result.checked).toBe(Object.keys(manifest.files).length);
   });

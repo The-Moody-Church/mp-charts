@@ -533,7 +533,7 @@ function identifyClones(mode, canonical, siblings) {
   const clones = [{ label: CANONICAL_REPO, snapshot: canonical }];
   if (!isCanonicalPackage(canonical.name)) {
     problems.push(
-      `${mode} runs only in ${CANONICAL_REPO} (package.json name ${CANONICAL_PACKAGE_NAMES.join(" or ")}); this package is ${JSON.stringify(canonical.name)}. A sibling copies ${CANONICAL_REPO}'s ${MANIFEST_FILE}; regenerating it there would turn its own drift green.`,
+      `${mode} runs only in ${CANONICAL_REPO} (package.json name ${CANONICAL_PACKAGE_NAMES.join(" or ")}); this package is ${JSON.stringify(canonical.name)}. The manifest is generated in ${CANONICAL_REPO} and copied to the siblings: regenerating it in a sibling would turn that sibling's own drift green.`,
     );
   }
   if (siblings.length !== SIBLING_REPOS.length) {
@@ -777,7 +777,7 @@ export function formatCompare(result) {
     lines.push(...own.map(describe));
   }
   if (siblingOnly.length > 0) {
-    lines.push(`  in the sibling clones only (${siblingOnly.length}): these cannot be named in ${CANONICAL_REPO}'s public manifest; they wait for the sibling-only list`);
+    lines.push(`  in the sibling clones only (${siblingOnly.length}): these cannot be named in the public manifest of ${CANONICAL_REPO}; they wait for the sibling-only list`);
     lines.push(...siblingOnly.map(describe));
   }
 

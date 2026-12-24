@@ -1,8 +1,8 @@
 # Session summary — 2026-12-23
 
-## Shared-file guard, first version — IN PROGRESS
+## Shared-file guard, first version — PR OPEN (#353)
 
-Branch `chore/shared-file-manifest`. mp-charts only; the siblings are not touched by this PR.
+Branch `chore/shared-file-manifest`. mp-charts only; the siblings are not touched by this PR. Not merged in this session.
 
 ### Why
 
@@ -15,11 +15,33 @@ converged: a fix in one repo left the other two behind without any signal. This 
 - `scripts/shared-manifest-lib.mjs`: the rule, pure and unit-tested (`scripts/shared-manifest-lib.test.ts`).
 - `scripts/shared-manifest.mjs`: the CLI (`--check`, `--compare`, `--write`). Plain node and git, no new dependency.
 - `shared-manifest.json`: sha256 of the raw bytes of each shared path, plus the hand-edited `exempt` and `pending`
-  lists. This commit carries the two lists and an empty `files`; the next commit seeds `files` with `--write`,
+  lists. The first commit carries the two lists and an empty `files`; the second seeds `files` with `--write`,
   because `--write` requires clean trees and records the commits it hashed.
 - `shared-drift.json`: hotfix waivers, `[]`.
 - `vitest.config.ts`: the new lib joins `coverage.include`.
 - `CLAUDE.md`: a "Shared-file guard" section.
+
+### Seeded state
+
+`node scripts/shared-manifest.mjs --write <mp-senior-care clone> <event-manager clone>`, all three clones clean:
+
+- **139 listed**: every path that is tracked and byte-identical in all three, minus exemptions.
+- **22 exempt entries**: `package.json`, the lockfile, `docker-compose*.yml`, `public/manifest.json`, `next-env.d.ts`,
+  `.env.example`, `.gitignore`, `scripts/audit-allowlist.json`, the build and CodeQL workflows, `dependabot.yml`, the
+  landing and admin pages, the two per-app `'use server'` files with their tests, the guard's own two data files, and
+  markdown, `.claude/` and `docs/`.
+- **98 pending entries** (97 paths and the `models/` glob), by family: comments 32, tests 15, tooling 10,
+  authorization 6, services and shell 27, auth and proxy 8. "comments" was measured, not assumed: those files print
+  the same code in all three once comments are stripped (TypeScript printer), and the Dockerfile matches once comment
+  lines are removed. Two of the 32 also differ in the layout of one statement.
+- `--compare` after seeding: (a) 0, (c) 0, no waivers, and (b) 17: same-path files that exist in both siblings and
+  not here. They cannot be named in this public repository, so `--compare` exits 1 until a sibling-only list exists.
+  Of the 571 paths under the `models/` glob, 544 are identical in all three.
+
+### Checks
+
+`npm run lint` (exit 0), `npx tsc --noEmit` (exit 0), `npm run test:run` (116 files, 2545 tests), `npm run
+test:coverage` (thresholds pass), `node scripts/audit-gate.mjs` (0 violations) and `--check` (139 listed files match).
 
 ### Decisions
 
@@ -32,7 +54,8 @@ converged: a fix in one repo left the other two behind without any signal. This 
 - **Pending graduates on its own.** A pending path named without a wildcard is listed by the next `--write` once the
   three copies match. A wildcard entry stays until someone removes it.
 - **An expired waiver warns.** It never fails the test, so a date cannot block an urgent deploy. `--compare` reports
-  it as a finding.
+  it as a finding. The test writes the warning straight to stderr with a `::warning::` prefix: Vitest's `agent`
+  reporter, which turns itself on for AI coding agents, hides `console.warn` from passing tests.
 - **Public repository.** The manifest names only paths that exist in mp-charts. In mp-charts the test fails on an
   exempt or pending entry that matches no tracked file here.
 - **Globs are a small grammar of our own** (`*` inside a segment, `**` as a whole segment, everything else literal),
@@ -41,4 +64,6 @@ converged: a fix in one repo left the other two behind without any signal. This 
 ### Follow-ups
 
 - Copy the manifest, the three guard files and an empty `shared-drift.json` to mp-senior-care and event-manager.
+  Until then their CI checks nothing. The three guard files are pending entries, so the next `--write` lists them.
 - A sibling-only list for the same-path files that exist in the two siblings but not here.
+- This package is still named `mp-next`. If it is renamed, `mp-charts` is already accepted.
