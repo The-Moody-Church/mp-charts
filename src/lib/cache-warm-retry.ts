@@ -1,11 +1,11 @@
 /**
  * Retry for a cache warm that reached the server but left entries cold.
  *
- * When an entry fails during warming (a Ministry Platform error or a DNS
- * failure), /api/cache-warm answers HTTP 200 with `success: false`. Without a
- * retry the entry stayed cold until the next 6:00 AM CT warm (up to ~24h) or
- * the first user request, which then paid the whole cold fetch, or failed. A
- * retry is cheap: entries that already warmed are cache hits at both layers.
+ * When a Ministry Platform failure during warming rejects an entry,
+ * /api/cache-warm answers HTTP 200 with `success: false`. Without a retry the
+ * entry stayed cold until the next 6:00 AM CT warm (up to ~24h) or the first
+ * user request, which then paid the whole cold fetch, or failed. A retry is
+ * cheap: entries that already warmed are cache hits at both layers.
  *
  * Used by src/instrumentation.ts (startup warm and the daily 6:00 AM CT warm).
  * Kept here, not in instrumentation.ts, so it can be tested without register().

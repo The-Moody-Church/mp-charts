@@ -5,8 +5,8 @@ import { SignIn } from "@/components/sign-in/sign-in";
 /**
  * `instant = false` lets this route BLOCK rather than serve a prerendered
  * shell — which is what `connection()` needs under cacheComponents, and what
- * a CSP nonce needs in order to exist at render time. Without it the build
- * fails with "uncached or runtime data during prerendering".
+ * a nonce needs in order to exist at render time. Without it the build fails
+ * with "uncached or runtime data during prerendering".
  */
 export const instant = false;
 

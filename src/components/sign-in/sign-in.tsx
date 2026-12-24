@@ -44,7 +44,6 @@ export function getSafeCallbackUrl(url: string | null): string {
   try {
     // Resolve against our own origin and require the result to stay same-origin.
     // This rejects absolute URLs, protocol-relative INPUT and javascript: URIs.
-    // (F3; stronger than upstream MPNext's own startsWith-based ee46343.)
     const resolved = new URL(url, window.location.origin);
     if (resolved.origin !== window.location.origin) return "/";
     const safe = resolved.pathname + resolved.search + resolved.hash;

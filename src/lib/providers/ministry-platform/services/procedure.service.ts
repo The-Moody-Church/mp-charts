@@ -8,11 +8,12 @@ import { sanitizeIdentifier } from "./guards";
  *
  * The service account can run any procedure MP exposes, including ones that
  * mutate data, so execution is refused for any name not listed here or passed
- * in through `allowedProcedures`. The list is empty, so an execute call on a
- * default helper fails closed. A service that calls a procedure passes its exact
- * name through `new MPHelper({ allowedProcedures })` next to the caller, in the
- * same change that adds the caller, so the reviewer sees both. Listing
- * procedures through `getProcedures` is metadata only and is not gated.
+ * in through `allowedProcedures`. This list is empty and every execute call
+ * fails closed unless its name was passed in. To enable one, add its exact name
+ * in the same change that adds the caller (or pass it as
+ * `new MPHelper({ allowedProcedures })` next to the caller), so the reviewer
+ * sees both. Listing procedures through `getProcedures` is metadata only and is
+ * not gated.
  */
 export const ALLOWED_PROCEDURES: readonly string[] = Object.freeze([]);
 

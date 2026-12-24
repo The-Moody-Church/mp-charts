@@ -55,9 +55,9 @@ async function AuthErrorContent({ searchParams }: Props) {
   //
   // `error` is untrusted query input. It is used only if it is ONE string of
   // the code shape: a repeated `?error=a&error=b` arrives as an array, and
-  // free text is a phishing aid on our own origin (CODE_SHAPE in
-  // error-codes.ts, upstream MPNext 6aa1633). The same validated value drives
-  // both the lookup and the echo.
+  // free text is a phishing aid on our own origin (CODE_SHAPE is imported
+  // from ./error-codes). The same validated value drives both the lookup and
+  // the echo.
   const code = typeof error === "string" && CODE_SHAPE.test(error) ? error : undefined;
 
   // ERROR_MESSAGES is a plain object, so only OWN keys are looked up:

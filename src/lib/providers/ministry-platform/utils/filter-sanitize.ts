@@ -32,8 +32,7 @@ export function sanitizeFilterValue(value: string): string {
  * single-quote escaping done by sanitizeFilterValue, it neutralizes the LIKE
  * wildcards % and _ and the character-class opener [ by wrapping each in a
  * character class ([%], [_], [[]), so user input is matched literally and cannot
- * widen the match or error the query. Use this for `LIKE '%...%'` clauses; no
- * ESCAPE clause is needed.
+ * widen the match or error the query. Use this for `LIKE '%...%'` clauses.
  *
  * Escape order matters: '[' is escaped before '%'/'_' so the brackets they add
  * are not re-escaped.
