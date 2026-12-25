@@ -133,7 +133,7 @@ review: the file stays in the batch. Its bytes do not change here.
 | `scripts/node-base-image.test.ts` | 7 → 7 | Two titles reworded. The CI Node major is read from `.nvmrc` when it exists and from any literal `node-version` in a workflow, and the case fails when it finds neither. Here `.nvmrc` is still the only source |
 | `src/components/contact-logs/actions.test.ts` | 28 → 34 | New: `updateContactLog` refuses four type-erased IDs, a digits-only ID is passed on as a number, `createAutoContactLog` sends exactly four fields. Stronger: the smuggled `Made_By` is asserted by value, the ownership refusal also asserts no update call, the injection-string case also asserts that no row was read, one suite clears its mocks first |
 | `src/components/user-menu/actions.test.ts` | 9 → 10 | New: the happy path never logs the token. Stronger: exactly one warning, and it must start with `[signout] id_token_hint omitted (<reason>)`; the lookup error logged as exactly `{ name, message }`; no `id_token_hint` anywhere in the redirect URL |
-| `src/components/user-menu/user-menu.test.tsx` | 8 → 10 | New: two identity-header fallbacks. Stronger: the email address is asserted in the header |
+| `src/components/user-menu/user-menu.test.tsx` | 8 → 11 | New: two identity-header fallbacks and the ordering case without `onClose`. Stronger: the email address is asserted in the header |
 | `src/lib/providers/ministry-platform/helper.test.ts` | 60 → 60 | Fixtures are annotated with their parameter types, so a misspelled or extra field fails `tsc`. Same calls, same assertions |
 | `src/lib/providers/ministry-platform/services/procedure.service.test.ts` | 19 → 19 | One title reworded so that it no longer names one app |
 | `src/lib/providers/ministry-platform/utils/filter-sanitize.test.ts` | 55 → 57 | New: two quote-break cases for `sanitizeLikeValue` |
@@ -180,7 +180,7 @@ Run on `main` (`f727984`) and again with the nine files in place, same machine (
 | `npm run lint` | exit 0 | exit 0 |
 | `npx tsc --noEmit` | exit 0 | exit 0 |
 | `npm run test:run`, test files | 116 passed | 116 passed |
-| `npm run test:run`, tests | 2578 passed | 2597 passed |
+| `npm run test:run`, tests | 2578 passed | 2598 passed |
 
 No test is skipped or todo in either run. Compared by full title, the only titles `main` has and this branch lacks
 are the three listed above. Also `eslint --max-warnings 0` on the nine files (exit 0), the workflow's `.join(` /
@@ -216,3 +216,8 @@ are the three listed above. Also `eslint --max-warnings 0` on the nine files (ex
   copies).
 - This PR and the open manifest PR (#355) both add to this file and to `docs/status.md`; whichever merges second
   needs both sets of lines kept.
+
+### Follow-up after the final check (same PR)
+
+- `src/components/user-menu/user-menu.test.tsx` gained one more case, "refreshes before the server action when no onClose is supplied" (11 tests in the file). The final check showed the merged file had kept only the ordering case that passes `onClose`, so making the refresh depend on `onClose` went unnoticed; the header mounts the menu without one. With `await refreshSessionCookie()` put behind `if (onClose)`, the file now fails that case.
+- `scripts/node-base-image.test.ts` is in the batch on the same reading as `sign-in.test.tsx`: the two Dockerfiles it is about are identical in all three repos, and it also reads `.nvmrc` and the workflow files, which are per-app by design.

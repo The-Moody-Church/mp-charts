@@ -187,6 +187,27 @@ describe("UserMenu", () => {
     expect(order).toEqual(["onClose", "getSession", "handleSignOut"]);
   });
 
+  it("refreshes before the server action when no onClose is supplied", async () => {
+    // The header mounts the menu without an onClose. The refresh must not
+    // depend on one: same order, minus the close.
+    const order: string[] = [];
+    mockGetSession.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      order.push("getSession");
+      return { data: null, error: null };
+    });
+    mockHandleSignOut.mockImplementation(async () => {
+      order.push("handleSignOut");
+    });
+
+    const menu = await openMenu();
+    fireEvent.click(menu.getByRole("menuitem", { name: /sign out/i }));
+
+    await waitFor(() => expect(mockHandleSignOut).toHaveBeenCalledTimes(1));
+    expect(mockGetSession).toHaveBeenCalledTimes(1);
+    expect(order).toEqual(["getSession", "handleSignOut"]);
+  });
+
   it("still signs out, silently, when the session refresh fails", async () => {
     mockGetSession.mockRejectedValue(new TypeError("Failed to fetch"));
 
