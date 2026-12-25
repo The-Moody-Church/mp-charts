@@ -158,10 +158,11 @@ describe('handleSignOut', () => {
       expect(mockRedirect).toHaveBeenCalledWith(expect.not.stringContaining('id_token_hint'));
       // client_id is still sent (on MP it does not replace the hint).
       expect(redirectedTo().searchParams.get('client_id')).toBe('TM.Widgets');
-      // Exactly one line, and it is the "hint omitted" one.
+      // Exactly one line, and it starts with the "hint omitted" tag: a log
+      // search for lines beginning "[signout]" has to find it.
       expect(warn).toHaveBeenCalledTimes(1);
       expect(warn).toHaveBeenCalledWith(
-        expect.stringContaining('[signout] id_token_hint omitted (no-session)')
+        expect.stringMatching(/^\[signout\] id_token_hint omitted \(no-session\)/)
       );
     });
 
@@ -183,7 +184,7 @@ describe('handleSignOut', () => {
       // absence from the log really does mean the hint was sent.
       expect(warn).toHaveBeenCalledTimes(1);
       expect(warn).toHaveBeenCalledWith(
-        expect.stringContaining('[signout] id_token_hint omitted (lookup-failed)')
+        expect.stringMatching(/^\[signout\] id_token_hint omitted \(lookup-failed\)/)
       );
       // And the token itself is never logged.
       const logged = [...warn.mock.calls, ...error.mock.calls]

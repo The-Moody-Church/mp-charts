@@ -116,15 +116,23 @@ The same bytes go into the other two repositories in their own PRs.
 A test file is in the batch only when every non-test file it really loads (mocked modules left out) has the same
 sha256 on the three `main` branches. Checked again here before the change, against mp-charts `f727984`.
 
+**One file is in the batch on a looser reading**: `src/components/sign-in/sign-in.test.tsx`. It imports the real
+auth route for one constant (`allowedSignInSocialKeys`), and loading the route also loads `src/lib/auth.ts`,
+`src/lib/providers/ministry-platform/models/index.ts` and
+`src/lib/providers/ministry-platform/services/communication.service.ts`, which still differ between the three
+repositories. The test asserts on none of them. Every file it does assert on (`sign-in.tsx`, the route,
+`auth-endsession.ts`, `sign-in-loop.ts`, `auth-callback-url.ts`) has the same sha256 in all three. Decided in
+review: the file stays in the batch. Its bytes do not change here.
+
 ### What changed here
 
-9 files, 293 insertions and 33 deletions, all in test files:
+9 files, 298 insertions and 33 deletions, all in test files:
 
 | File | Tests run before → after | What changed |
 |---|---|---|
 | `scripts/node-base-image.test.ts` | 7 → 7 | Two titles reworded. The CI Node major is read from `.nvmrc` when it exists and from any literal `node-version` in a workflow, and the case fails when it finds neither. Here `.nvmrc` is still the only source |
-| `src/components/contact-logs/actions.test.ts` | 28 → 34 | New: `updateContactLog` refuses four type-erased IDs, a digits-only ID is passed on as a number, `createAutoContactLog` sends exactly four fields. Stronger: the smuggled `Made_By` is asserted by value, the ownership refusal also asserts no update call, one suite clears its mocks first |
-| `src/components/user-menu/actions.test.ts` | 9 → 10 | New: the happy path never logs the token. Stronger: exactly one warning with the `[signout] ` prefix, the lookup error logged as exactly `{ name, message }`, no `id_token_hint` anywhere in the redirect URL |
+| `src/components/contact-logs/actions.test.ts` | 28 → 34 | New: `updateContactLog` refuses four type-erased IDs, a digits-only ID is passed on as a number, `createAutoContactLog` sends exactly four fields. Stronger: the smuggled `Made_By` is asserted by value, the ownership refusal also asserts no update call, the injection-string case also asserts that no row was read, one suite clears its mocks first |
+| `src/components/user-menu/actions.test.ts` | 9 → 10 | New: the happy path never logs the token. Stronger: exactly one warning, and it must start with `[signout] id_token_hint omitted (<reason>)`; the lookup error logged as exactly `{ name, message }`; no `id_token_hint` anywhere in the redirect URL |
 | `src/components/user-menu/user-menu.test.tsx` | 8 → 10 | New: two identity-header fallbacks. Stronger: the email address is asserted in the header |
 | `src/lib/providers/ministry-platform/helper.test.ts` | 60 → 60 | Fixtures are annotated with their parameter types, so a misspelled or extra field fails `tsc`. Same calls, same assertions |
 | `src/lib/providers/ministry-platform/services/procedure.service.test.ts` | 19 → 19 | One title reworded so that it no longer names one app |
@@ -145,6 +153,24 @@ No case was dropped outright. Three more files of this family are already the co
 `src/auth.test.ts`, `src/components/sign-in/sign-in.test.tsx` and
 `src/lib/providers/ministry-platform/services/guards.test.ts`.
 
+### Review fixes (same day)
+
+Two independent reviews of the three PRs ran each shared test against deliberate breaks of the code it tests. Two
+findings changed the common bytes, in all three repositories:
+
+- `src/components/user-menu/actions.test.ts`: the two no-hint cases matched the warning with `stringContaining`, so
+  a line with other text in front of `[signout]` passed. One of the other repositories had required the line to
+  start with the tag. Both cases now use `stringMatching(/^\[signout\] id_token_hint omitted \(<reason>\)/)`.
+  Tried: with `warning: ` put in front of the line in `actions.ts`, both cases fail (before the fix all 10 passed).
+- `src/components/contact-logs/actions.test.ts`: "updateContactLog rejects an injection string without touching the
+  service" passed with the `sanitizeId` line removed from `updateContactLog`, because the unmocked lookup returned
+  nothing and the action threw "Contact log not found", which is wrapped into the same message. It now also asserts
+  that `getContactLogById` was not called. Tried: with the `sanitizeId` line removed, six cases fail, this one
+  included (before the fix, five).
+
+The reviews also listed test gaps that are the same on `main` in all three repositories (breaks of the tested code
+that no case catches). They are not fixed in this batch.
+
 ### Checks
 
 Run on `main` (`f727984`) and again with the nine files in place, same machine (Node 26 locally; CI runs Node 24):
@@ -162,12 +188,16 @@ are the three listed above. Also `eslint --max-warnings 0` on the nine files (ex
 
 ### Decisions
 
-- **Test cases written in the other two repositories are taken into files here.** Batch 1 ended on the strict
-  reading of the public-repo rule: no sentence from another repository's copy goes into a file here. A test family
-  cannot converge without losing tests under that reading, so this batch does not follow it for test files: the
-  cases test code this repository already has, use made-up data, and name no path, host or app detail that only
-  another repository has. This was set by the batch's rules, not by the owner. **It is the owner's call at review**;
-  the alternative is to rewrite those cases in new words, or to leave these nine files `pending`.
+- **Test cases written in the other two repositories are taken into files here, and the PR waits on the owner's
+  decision about that.** Batch 1 ended on the strict reading of the public-repo rule: no sentence from another
+  repository's copy goes into a file here. A test family cannot converge without losing tests under that reading,
+  so this batch does not follow it for test files. Counted mechanically: of the 187 lines this PR adds to the nine
+  test files (blank and punctuation-only lines left out), 137 are byte for byte lines of the other two
+  repositories' `main` versions of the same file that this repository's `main` did not have. They test code this
+  repository already has, use made-up data, and name no path, host or app detail that only another repository
+  has. This was set by the batch's rules, not by the owner, and the rule in CLAUDE.md is unchanged. **Do not merge
+  before the owner has said yes.** If the answer is no, the alternatives are to rewrite those cases in new words in
+  all three repositories, or to leave these nine files `pending`.
 - **`shared-manifest.json` is not regenerated in this PR.** The nine paths are `pending`, which is not hash-checked.
   After the three PRs are merged, one `--write` here lists them. Two of them carry another family's label in the
   manifest (`contact-logs/actions.test.ts` under `services and shell`, `rate-limit.test.ts` under `authorization`);

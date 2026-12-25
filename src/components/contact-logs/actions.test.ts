@@ -321,6 +321,10 @@ describe('type-erased ID rejection (sanitizeId at the action boundary)', () => {
       updateContactLog('2; DROP TABLE Contact_Log' as unknown as number, {})
     ).rejects.toThrow('Failed to update contact log');
     expect(mockUpdateContactLog).not.toHaveBeenCalled();
+    // The read comes first in the action, so this is the line that proves the
+    // ID was refused. Without it the case also passes when the string reaches
+    // the service and the lookup finds no row.
+    expect(mockGetContactLogById).not.toHaveBeenCalled();
   });
 });
 
