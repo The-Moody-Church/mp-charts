@@ -64,6 +64,39 @@ describe('HttpClient', () => {
       expect((error as Error).message).toBe('GET /tables/Contacts failed: 500 Server Error');
     });
 
+    /**
+     * MP echoes the request back in error bodies, including $filter values
+     * such as searched emails and dates of birth, so the body must never reach
+     * the thrown message.
+     */
+    it('does not put the MP response body in the thrown GET error', async () => {
+      const pii = 'Email_Address eq \'jane.doe@example.com\' and Date_of_Birth eq 1937-04-02';
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 400,
+        statusText: 'Bad Request',
+        text: () => Promise.resolve(pii),
+      });
+
+      const error = await httpClient.get('/tables/Contacts').catch((e: Error) => e);
+
+      expect((error as Error).message).not.toContain('jane.doe@example.com');
+      expect((error as Error).message).not.toContain('1937-04-02');
+      expect((error as Error).message).toBe('GET /tables/Contacts failed: 400 Bad Request');
+    });
+
+    it('refuses a newline-bearing endpoint on every non-GET method too', async () => {
+      for (const call of [
+        () => httpClient.post('/tables/Contacts\nX', {}),
+        () => httpClient.put('/tables/Contacts\nX', {}),
+        () => httpClient.delete('/tables/Contacts\nX'),
+      ]) {
+        const error = await call().catch((e: Error) => e);
+        expect((error as Error).message).toBe('Refusing unsafe MP API endpoint');
+      }
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
     it('does not alter the URL actually requested', async () => {
       mockFetch.mockResolvedValueOnce({ ok: true, text: async () => '{}' });
       await httpClient.get('/tables/Contact_Log');
@@ -714,5 +747,96 @@ describe('HttpClient', () => {
         'PUT /files/1 failed: invalid JSON response'
       );
     });
+  });
+});
+
+/**
+ * F5: logging safety.
+ *
+ * MP echoes `$filter` values and record content in its diagnostic bodies. A
+ * thrown Error message reaches every caller's `console.error` and, for an
+ * uncaught server action, Next's own logging, and log platforms keep that with
+ * broader access and longer retention than the MP database itself. So a failed
+ * request's message carries the method, the endpoint and the status, and never
+ * the response body.
+ *
+ * These assert the OUTCOME (what a caller can observe) rather than the shape
+ * of the implementation, so they survive a refactor.
+ */
+describe("HttpClient error messages carry no response content (F5)", () => {
+  const SENTINEL_NOTE = "Confidential pastoral note about Jane Doe";
+  const SENTINEL_FILTER = "Notes LIKE '%grief%'";
+
+  const client = () => new HttpClient("https://mp.example.com", () => "token");
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const failWith = (body: string) =>
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 500,
+        statusText: "Internal Server Error",
+        text: () => Promise.resolve(body),
+        json: () => Promise.resolve({}),
+      })
+    );
+
+  it("does not put the response body in a failed GET's message", async () => {
+    failWith(`{"error":"${SENTINEL_NOTE}","filter":"${SENTINEL_FILTER}"}`);
+
+    await expect(client().get("/tables/Contact_Log")).rejects.toThrow(
+      /GET \/tables\/Contact_Log failed: 500 Internal Server Error/
+    );
+
+    // Captured outside any try, so a request that resolved would fail here.
+    const error = await client().get("/tables/Contact_Log").catch((e: Error) => e);
+    expect(error).toBeInstanceOf(Error);
+    const msg = (error as Error).message;
+    expect(msg).not.toContain(SENTINEL_NOTE);
+    expect(msg).not.toContain("Jane Doe");
+    expect(msg).not.toContain("$filter");
+    expect(msg).not.toContain("grief");
+  });
+
+  it("logs nothing at all on a failed request — callers do the logging", async () => {
+    const spies = {
+      log: vi.spyOn(console, "log").mockImplementation(() => {}),
+      info: vi.spyOn(console, "info").mockImplementation(() => {}),
+      warn: vi.spyOn(console, "warn").mockImplementation(() => {}),
+      error: vi.spyOn(console, "error").mockImplementation(() => {}),
+    };
+    failWith(`{"error":"${SENTINEL_NOTE}"}`);
+
+    await expect(client().get("/tables/Contact_Log")).rejects.toThrow();
+
+    for (const [name, spy] of Object.entries(spies)) {
+      expect(spy, `console.${name} should not be called`).not.toHaveBeenCalled();
+    }
+  });
+
+  // A control character in the endpoint is refused before any request
+  // (assertSafeEndpoint), with a fixed message that echoes none of it.
+  it("refuses a control-character endpoint so a caller cannot forge a log line", async () => {
+    failWith("{}");
+
+    const error = await client().get("/tables/Contact_Log\nFAKE LOG LINE injected").catch((e: Error) => e);
+    expect(error).toBeInstanceOf(Error);
+    const msg = (error as Error).message;
+    expect(msg).toBe("Refusing unsafe MP API endpoint");
+    expect(msg).not.toContain("FAKE LOG LINE");
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it("still reports status and endpoint, so failures stay debuggable", async () => {
+    failWith("{}");
+
+    await expect(client().get("/tables/Contacts")).rejects.toThrow(
+      "GET /tables/Contacts failed: 500 Internal Server Error"
+    );
   });
 });

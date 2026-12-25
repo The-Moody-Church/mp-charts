@@ -100,3 +100,124 @@ match).
 - Merge the three PRs together, then run `--compare` and `--write` and commit the manifest (mp-charts first, then the
   copies).
 - The remaining families: tests, tooling, authorization, services and shell, auth and proxy.
+
+## Stage 1 batch 2: test convergence in 9 shared test files — PR OPEN (#356), not merged
+
+Branch `chore/stage1-test-convergence`. Test files only; no behaviour change; no non-test file changed.
+
+### Why
+
+The second family of the shared-file convergence (see CLAUDE.md, "Shared-file guard"): `tests`. These are same-path
+test files that differ between mp-charts, mp-senior-care and event-manager while the code they test is already
+byte-identical in all three. Each gets one set of bytes for all three repositories, and no test is weakened: every
+case that any of the three versions had is in the common file, unless it was an exact duplicate of another case.
+The same bytes go into the other two repositories in their own PRs.
+
+A test file is in the batch only when every non-test file it really loads (mocked modules left out) has the same
+sha256 on the three `main` branches. Checked again here before the change, against mp-charts `f727984`.
+
+**One file is in the batch on a looser reading**: `src/components/sign-in/sign-in.test.tsx`. It imports the real
+auth route for one constant (`allowedSignInSocialKeys`), and loading the route also loads `src/lib/auth.ts`,
+`src/lib/providers/ministry-platform/models/index.ts` and
+`src/lib/providers/ministry-platform/services/communication.service.ts`, which still differ between the three
+repositories. The test asserts on none of them. Every file it does assert on (`sign-in.tsx`, the route,
+`auth-endsession.ts`, `sign-in-loop.ts`, `auth-callback-url.ts`) has the same sha256 in all three. Decided in
+review: the file stays in the batch. Its bytes do not change here.
+
+### What changed here
+
+9 files, 298 insertions and 33 deletions, all in test files:
+
+| File | Tests run before → after | What changed |
+|---|---|---|
+| `scripts/node-base-image.test.ts` | 7 → 7 | Two titles reworded. The CI Node major is read from `.nvmrc` when it exists and from any literal `node-version` in a workflow, and the case fails when it finds neither. Here `.nvmrc` is still the only source |
+| `src/components/contact-logs/actions.test.ts` | 28 → 34 | New: `updateContactLog` refuses four type-erased IDs, a digits-only ID is passed on as a number, `createAutoContactLog` sends exactly four fields. Stronger: the smuggled `Made_By` is asserted by value, the ownership refusal also asserts no update call, the injection-string case also asserts that no row was read, one suite clears its mocks first |
+| `src/components/user-menu/actions.test.ts` | 9 → 10 | New: the happy path never logs the token. Stronger: exactly one warning, and it must start with `[signout] id_token_hint omitted (<reason>)`; the lookup error logged as exactly `{ name, message }`; no `id_token_hint` anywhere in the redirect URL |
+| `src/components/user-menu/user-menu.test.tsx` | 8 → 11 | New: two identity-header fallbacks and the ordering case without `onClose`. Stronger: the email address is asserted in the header |
+| `src/lib/providers/ministry-platform/helper.test.ts` | 60 → 60 | Fixtures are annotated with their parameter types, so a misspelled or extra field fails `tsc`. Same calls, same assertions |
+| `src/lib/providers/ministry-platform/services/procedure.service.test.ts` | 19 → 19 | One title reworded so that it no longer names one app |
+| `src/lib/providers/ministry-platform/utils/filter-sanitize.test.ts` | 55 → 57 | New: two quote-break cases for `sanitizeLikeValue` |
+| `src/lib/providers/ministry-platform/utils/http-client.test.ts` | 77 → 83 | New: the response body never reaches a thrown GET error, a newline in the endpoint is refused on POST, PUT and DELETE, and a four-case suite on error messages and logging |
+| `src/lib/rate-limit.test.ts` | 14 → 16 | New: an undefined `userId` is denied on every tier, and a denied blank caller spends nobody else's budget |
+
+Titles that no longer exist here, each carried by a reworded case with the same assertions:
+
+- `Node base image pin > finds all four FROM lines` is now `finds all ${EXPECTED_FROM_LINES} FROM lines` (the
+  constant is 4).
+- `Node base image pin > matches the major in .nvmrc` is now `matches the Node major CI uses`. It still fails here
+  when `.nvmrc` is removed or names another major (tried both).
+- `ProcedureService > procedure allowlist > ships empty: mp-charts calls no procedures` is now
+  `ships empty: callers pass their own names through allowedProcedures`.
+
+No case was dropped outright. Three more files of this family are already the common bytes and are unchanged here:
+`src/auth.test.ts`, `src/components/sign-in/sign-in.test.tsx` and
+`src/lib/providers/ministry-platform/services/guards.test.ts`.
+
+### Review fixes (same day)
+
+Two independent reviews of the three PRs ran each shared test against deliberate breaks of the code it tests. Two
+findings changed the common bytes, in all three repositories:
+
+- `src/components/user-menu/actions.test.ts`: the two no-hint cases matched the warning with `stringContaining`, so
+  a line with other text in front of `[signout]` passed. One of the other repositories had required the line to
+  start with the tag. Both cases now use `stringMatching(/^\[signout\] id_token_hint omitted \(<reason>\)/)`.
+  Tried: with `warning: ` put in front of the line in `actions.ts`, both cases fail (before the fix all 10 passed).
+- `src/components/contact-logs/actions.test.ts`: "updateContactLog rejects an injection string without touching the
+  service" passed with the `sanitizeId` line removed from `updateContactLog`, because the unmocked lookup returned
+  nothing and the action threw "Contact log not found", which is wrapped into the same message. It now also asserts
+  that `getContactLogById` was not called. Tried: with the `sanitizeId` line removed, six cases fail, this one
+  included (before the fix, five).
+
+The reviews also listed test gaps that are the same on `main` in all three repositories (breaks of the tested code
+that no case catches). They are not fixed in this batch.
+
+### Checks
+
+Run on `main` (`f727984`) and again with the nine files in place, same machine (Node 26 locally; CI runs Node 24):
+
+| | `main` | this branch |
+|---|---|---|
+| `npm run lint` | exit 0 | exit 0 |
+| `npx tsc --noEmit` | exit 0 | exit 0 |
+| `npm run test:run`, test files | 116 passed | 116 passed |
+| `npm run test:run`, tests | 2578 passed | 2598 passed |
+
+No test is skipped or todo in either run. Compared by full title, the only titles `main` has and this branch lacks
+are the three listed above. Also `eslint --max-warnings 0` on the nine files (exit 0), the workflow's `.join(` /
+`filter:` grep (no matches) and `node scripts/shared-manifest.mjs --check` (139 listed files match).
+
+### Decisions
+
+- **Test cases written in the other two repositories are taken into files here, and the PR waits on the owner's
+  decision about that.** Batch 1 ended on the strict reading of the public-repo rule: no sentence from another
+  repository's copy goes into a file here. A test family cannot converge without losing tests under that reading,
+  so this batch does not follow it for test files. Counted mechanically: of the 187 lines this PR adds to the nine
+  test files (blank and punctuation-only lines left out), 137 are byte for byte lines of the other two
+  repositories' `main` versions of the same file that this repository's `main` did not have. They test code this
+  repository already has, use made-up data, and name no path, host or app detail that only another repository
+  has. This was set by the batch's rules, not by the owner, and the rule in CLAUDE.md is unchanged. **Do not merge
+  before the owner has said yes.** If the answer is no, the alternatives are to rewrite those cases in new words in
+  all three repositories, or to leave these nine files `pending`.
+- **`shared-manifest.json` is not regenerated in this PR.** The nine paths are `pending`, which is not hash-checked.
+  After the three PRs are merged, one `--write` here lists them. Two of them carry another family's label in the
+  manifest (`contact-logs/actions.test.ts` under `services and shell`, `rate-limit.test.ts` under `authorization`);
+  they are taken now because the files they test are identical in all three today.
+- **Held back**, because the file under test still differs between the repositories or the test pins a per-app
+  list: `src/lib/next-config.test.ts` and `services/communication.service.test.ts` (their code files are the
+  leftovers of the `comments` family), `src/test-only-imports.test.ts` and
+  `src/lib/session-guard-ignore-marks.test.ts` (`tooling`), and the tests of the `authorization`,
+  `services and shell` and `auth and proxy` files, which converge with that code.
+- **No `:dev` soak**: test files are not in the image. (A branch push still rebuilds `:dev`, as every branch push
+  does; nothing is deployed.)
+
+### Follow-ups
+
+- Merge the three PRs together, then `--compare`, `--write` and the manifest commit (mp-charts first, then the
+  copies).
+- This PR and the open manifest PR (#355) both add to this file and to `docs/status.md`; whichever merges second
+  needs both sets of lines kept.
+
+### Follow-up after the final check (same PR)
+
+- `src/components/user-menu/user-menu.test.tsx` gained one more case, "refreshes before the server action when no onClose is supplied" (11 tests in the file). The final check showed the merged file had kept only the ordering case that passes `onClose`, so making the refresh depend on `onClose` went unnoticed; the header mounts the menu without one. With `await refreshSessionCookie()` put behind `if (onClose)`, the file now fails that case.
+- `scripts/node-base-image.test.ts` is in the batch on the same reading as `sign-in.test.tsx`: the two Dockerfiles it is about are identical in all three repos, and it also reads `.nvmrc` and the workflow files, which are per-app by design.

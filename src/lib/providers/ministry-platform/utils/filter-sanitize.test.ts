@@ -38,6 +38,14 @@ describe('sanitizeLikeValue', () => {
     // a value with all metacharacters
     expect(sanitizeLikeValue('%_[')).toBe('[%][_][[]');
   });
+
+  it('keeps a quote-break attempt inside the literal', () => {
+    expect(sanitizeLikeValue("x' OR 1=1 --")).toBe("x'' OR 1=1 --");
+  });
+
+  it('turns a quote-breakout attempt into a doubled quote inside the pattern', () => {
+    expect(sanitizeLikeValue("x' OR 1=1 OR Last_Name LIKE '")).toBe("x'' OR 1=1 OR Last[_]Name LIKE ''");
+  });
 });
 
 describe('sanitizeIds', () => {
