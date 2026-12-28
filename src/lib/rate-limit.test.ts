@@ -151,4 +151,28 @@ describe("blank userId fails closed", () => {
   it("enforceRateLimit throws for a blank userId", () => {
     expect(() => enforceRateLimit("", "general")).toThrow(/Rate limit exceeded/);
   });
+
+  // Types are erased at runtime, and a session field that is missing arrives
+  // as undefined, not "".
+  it("denies an undefined userId on every tier", () => {
+    const missing = undefined as unknown as string;
+    for (const tier of Object.keys(RATE_LIMITS) as Array<keyof typeof RATE_LIMITS>) {
+      const result = checkRateLimit(missing, tier);
+      expect(result.allowed).toBe(false);
+      if (!result.allowed) {
+        expect(result.retryAfterMs).toBe(RATE_LIMITS[tier].windowMs);
+      }
+    }
+    expect(() => enforceRateLimit(missing, "write")).toThrow(/Rate limit exceeded/);
+  });
+
+  it("a denied blank caller does not spend anyone else's budget", () => {
+    for (let i = 0; i < RATE_LIMITS.write.limit + 5; i++) {
+      expect(checkRateLimit("", "write").allowed).toBe(false);
+      expect(checkRateLimit(" \t\n", "write").allowed).toBe(false);
+    }
+    for (let i = 0; i < RATE_LIMITS.write.limit; i++) {
+      expect(checkRateLimit("user-1", "write").allowed).toBe(true);
+    }
+  });
 });

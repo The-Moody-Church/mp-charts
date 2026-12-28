@@ -99,7 +99,7 @@ describe('ProcedureService', () => {
 
   // Batch 3 (upstream MPNext 41bba94 + 3d9ae92): deny-all by default.
   describe('procedure allowlist', () => {
-    it('ships empty: mp-charts calls no procedures', () => {
+    it('ships empty: callers pass their own names through allowedProcedures', () => {
       expect(ALLOWED_PROCEDURES).toEqual([]);
       expect(Object.isFrozen(ALLOWED_PROCEDURES)).toBe(true);
     });

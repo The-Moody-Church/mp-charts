@@ -1,6 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { z } from 'zod';
 import { MPHelper } from '@/lib/providers/ministry-platform/helper';
+import type {
+  CommunicationInfo,
+  FileUpdateParams,
+  FileUploadParams,
+  MessageInfo,
+} from '@/lib/providers/ministry-platform/types/provider.types';
 
 /**
  * MPHelper Tests
@@ -697,15 +703,15 @@ describe('MPHelper', () => {
 
   describe('Communication Service Methods', () => {
     it('should create communication without attachments', async () => {
-      const communicationInfo = {
+      const communicationInfo: CommunicationInfo = {
         AuthorUserId: 1,
         Subject: 'Test Subject',
         Body: '<p>Test body</p>',
         StartDate: '2024-01-01',
         FromContactId: 123,
         ReplyToContactId: 123,
-        CommunicationType: 'Email' as const,
         Contacts: [456, 789],
+        CommunicationType: 'Email',
         IsBulkEmail: false,
         SendToContactParents: false,
       };
@@ -722,15 +728,15 @@ describe('MPHelper', () => {
     });
 
     it('should create communication with attachments', async () => {
-      const communicationInfo = {
+      const communicationInfo: CommunicationInfo = {
         AuthorUserId: 1,
         Subject: 'Test with Attachment',
         Body: '<p>See attached</p>',
         StartDate: '2024-01-01',
         FromContactId: 123,
         ReplyToContactId: 123,
-        CommunicationType: 'Email' as const,
         Contacts: [456],
+        CommunicationType: 'Email',
         IsBulkEmail: false,
         SendToContactParents: false,
       };
@@ -745,7 +751,7 @@ describe('MPHelper', () => {
     });
 
     it('should send message without attachments', async () => {
-      const messageInfo = {
+      const messageInfo: MessageInfo = {
         FromAddress: { DisplayName: 'Sender', Address: 'sender@example.com' },
         ToAddresses: [{ DisplayName: 'Recipient', Address: 'recipient@example.com' }],
         Subject: 'Test Message',
@@ -761,7 +767,7 @@ describe('MPHelper', () => {
     });
 
     it('should send message with attachments', async () => {
-      const messageInfo = {
+      const messageInfo: MessageInfo = {
         FromAddress: { DisplayName: 'Sender', Address: 'sender@example.com' },
         ToAddresses: [{ DisplayName: 'Recipient', Address: 'recipient@example.com' }],
         Subject: 'Test with Attachment',
@@ -833,7 +839,7 @@ describe('MPHelper', () => {
 
       it('should upload files with upload parameters', async () => {
         const mockFile = new File(['data'], 'doc.pdf', { type: 'application/pdf' });
-        const uploadParams = { isDefaultImage: true, description: 'Main document' };
+        const uploadParams: FileUploadParams = { isDefaultImage: true, description: 'Main document' };
         const uploadedFiles = [{ File_ID: 2, File_Name: 'doc.pdf' }];
         mockUploadFiles.mockResolvedValueOnce(uploadedFiles);
 
@@ -851,7 +857,7 @@ describe('MPHelper', () => {
 
     describe('updateFile', () => {
       it('should update file metadata only', async () => {
-        const updateParams = { description: 'Updated description' };
+        const updateParams: FileUpdateParams = { description: 'Updated description' };
         const updatedFile = { File_ID: 1, File_Name: 'photo.jpg', Description: 'Updated description' };
         mockUpdateFile.mockResolvedValueOnce(updatedFile);
 
@@ -866,7 +872,7 @@ describe('MPHelper', () => {
 
       it('should update file content and metadata', async () => {
         const mockFile = new File(['new content'], 'updated.jpg', { type: 'image/jpeg' });
-        const updateParams = { description: 'New photo' };
+        const updateParams: FileUpdateParams = { description: 'New photo' };
         const updatedFile = { File_ID: 1, File_Name: 'updated.jpg' };
         mockUpdateFile.mockResolvedValueOnce(updatedFile);
 
