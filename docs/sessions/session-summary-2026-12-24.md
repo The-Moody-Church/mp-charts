@@ -192,16 +192,11 @@ are the three listed above. Also `eslint --max-warnings 0` on the nine files (ex
 
 ### Decisions
 
-- **Test cases written in the other two repositories are taken into files here, and the PR waits on the owner's
-  decision about that.** Batch 1 ended on the strict reading of the public-repo rule: no sentence from another
-  repository's copy goes into a file here. A test family cannot converge without losing tests under that reading,
-  so this batch does not follow it for test files. Counted mechanically: of the 187 lines this PR adds to the nine
-  test files (blank and punctuation-only lines left out), 137 are byte for byte lines of the other two
-  repositories' `main` versions of the same file that this repository's `main` did not have. They test code this
-  repository already has, use made-up data, and name no path, host or app detail that only another repository
-  has. This was set by the batch's rules, not by the owner, and the rule in CLAUDE.md is unchanged. **Do not merge
-  before the owner has said yes.** If the answer is no, the alternatives are to rewrite those cases in new words in
-  all three repositories, or to leave these nine files `pending`.
+- **Test cases written in the other two repositories are taken into files here: decided by the owner on 2026-12-28.**
+  137 of the 187 lines this PR adds to the nine test files are byte for byte lines of the other two repositories'
+  versions. They test code this repository already has, with made-up fixtures and no path, host detail or personal data
+  from another repository. The owner allowed this for files all three repositories share, and the rule in CLAUDE.md
+  ("Shared-file guard", the public-repo bullet) is reworded in this PR to say what may and may not come here.
 - **`shared-manifest.json` is not regenerated in this PR.** The nine paths are `pending`, which is not hash-checked.
   After the three PRs are merged, one `--write` here lists them. Two of them carry another family's label in the
   manifest (`contact-logs/actions.test.ts` under `services and shell`, `rate-limit.test.ts` under `authorization`);
