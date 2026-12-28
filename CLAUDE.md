@@ -107,9 +107,12 @@ Rule and reasons: the header of `scripts/shared-manifest-lib.mjs`.
   `.gitattributes`; a checkout with `core.autocrlf=true` (the Git for Windows default) turns LF into CRLF and fails
   every text file, and the error says so. Check out with `core.autocrlf` off.
 - **This repo is public and the siblings are private.** The manifest may name only paths that exist in mp-charts: in
-  mp-charts the test fails on an exempt or pending entry that matches no tracked file here. Never write a path that
-  only the siblings have, or anything copied from them, into a tracked file, a commit message or a PR. `--compare`
-  prints such paths to the terminal only.
+  mp-charts the test fails on an exempt or pending entry that matches no tracked file here. **What may come here from
+  the siblings** (owner's decision, 2026-12-28): code, tests and comments for a file that all three repos share,
+  because converging a shared file means taking the best version of it, whichever repo wrote it. **What may not**,
+  in a tracked file, a commit message or a PR: a path that only the siblings have, a hostname, IP address, server
+  path or registry detail, a person's name or data, or an account of something that happened in a sibling app.
+  Fixtures in a shared test use made-up data. `--compare` prints sibling-only paths to the terminal only.
 
 ## Architecture
 
