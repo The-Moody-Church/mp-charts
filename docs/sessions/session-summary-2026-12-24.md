@@ -105,7 +105,7 @@ match).
 
 With the batch's converged files on all three mains, `node scripts/shared-manifest.mjs --write` moved 34 paths from `pending` to `files`: 173 listed, 22 exempt entries, 64 pending entries. `--compare` reported no drift before the write and `--check` passes on the 173. The same manifest bytes go to mp-senior-care and event-manager next.
 
-## Stage 1 batch 2: test convergence in 9 shared test files — PR OPEN (#356), not merged
+## Stage 1 batch 2: test convergence in 9 shared test files — COMPLETED (#356, merged 2026-12-28)
 
 Branch `chore/stage1-test-convergence`. Test files only; no behaviour change; no non-test file changed.
 
@@ -130,7 +130,7 @@ review: the file stays in the batch. Its bytes do not change here.
 
 ### What changed here
 
-9 files, 298 insertions and 33 deletions, all in test files:
+9 files, 319 insertions and 33 deletions, all in test files (298 before the follow-up case below):
 
 | File | Tests run before → after | What changed |
 |---|---|---|
