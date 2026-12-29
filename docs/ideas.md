@@ -63,11 +63,11 @@ Ideas and enhancements for the MPNext project. This file syncs bidirectionally w
 - [Adopt TypeScript 7 once typescript-eslint supports it (#286)](#adopt-typescript-7-once-typescript-eslint-supports-it-286)
 - [cache-handler.js depends on private Next.js internals (#218)](#cache-handlerjs-depends-on-private-nextjs-internals-218)
 - [Micro-robustness in getContactLogsByContactId (#213)](#micro-robustness-in-getcontactlogsbycontactid-213)
-- [Remove the vestigial `_requestedId` params in shared-actions/user.ts (#214)](#remove-the-vestigial-_requestedid-params-in-shared-actionsuserts-214)
 - [Server-render the contact detail page's initial read (#202)](#server-render-the-contact-detail-pages-initial-read-202)
 - [Member detail modal shows the old photo after upload (#203)](#member-detail-modal-shows-the-old-photo-after-upload-203)
 - [Compliance tool editor silently drops orphaned journey config (#204)](#compliance-tool-editor-silently-drops-orphaned-journey-config-204)
 - [Blank journey selection reads as ID 0, not null (#205)](#blank-journey-selection-reads-as-id-0-not-null-205)
+- ~~[Remove the vestigial `_requestedId` params in shared-actions/user.ts (#214)](#remove-the-vestigial-_requestedid-params-in-shared-actionsuserts-214)~~ ✅
 - ~~[Admin tool actions: write rate limit, save the validated config, clear the cache first (#307)](#admin-tool-actions-write-rate-limit-save-the-validated-config-clear-the-cache-first-307)~~ ✅
 - ~~[Ministry year rolls over on UTC, not Central (#308)](#ministry-year-rolls-over-on-utc-not-central-308)~~ ✅
 - ~~[Dashboard caches empty data when one Ministry Platform read fails (#304)](#dashboard-caches-empty-data-when-one-ministry-platform-read-fails-304)~~ ✅
@@ -318,9 +318,6 @@ the SWR contract still behave, or a migration to a supported API if one lands.
 ### Micro-robustness in getContactLogsByContactId ([#213](https://github.com/The-Moody-Church/mp-charts/issues/213))
 `src/components/contact-lookup-details/actions.ts` fetches the `Contact_Log_Types` lookup unconditionally; a contact with zero (or only untyped) logs makes one avoidable MP request, and if that request throws, the catch collapses the whole action even though the logs themselves were already retrieved. Guard with `logs.some(log => log.Contact_Log_Type_ID)` before the lookup (pattern from upstream MPNext #76).
 
-### Remove the vestigial `_requestedId` params in shared-actions/user.ts ([#214](https://github.com/The-Moody-Church/mp-charts/issues/214))
-`getCurrentUserProfile`/`updateCurrentUserProfile` still accept a `_requestedId` parameter (lines ~32/45) that the F4 fix deliberately ignores in favor of the session GUID. Dropping the params and their call-site arguments makes the session-bound contract visible in the signature instead of relying on the underscore convention.
-
 ### Server-render the contact detail page's initial read ([#202](https://github.com/The-Moody-Church/mp-charts/issues/202))
 `/contact-lookup/[guid]` fetches all five of its MP reads from the client after hydration — contact details, then logs + badges + household + user id in parallel. Moving them into the page's async RSC (behind a small `page-data.ts`) would save a round trip on a daily-use screen and let the data stream with the shell.
 
@@ -344,6 +341,9 @@ Two related cases in `src/components/admin/compliance-tools/compliance-tool-edit
 
 ### Blank journey selection reads as ID 0, not null ([#205](https://github.com/The-Moody-Church/mp-charts/issues/205))
 `src/components/admin/journey-tools/journey-tool-editor.tsx:309` does `handleJourneySelect(Number(e.target.value))` with no empty-string guard, so choosing the `<option value="">Select a journey...</option>` placeholder sets `selectedJourneyId` to `Number("") === 0` rather than `null`. Every downstream check is falsy-based so nothing breaks today, but the `<select>`'s `value` then matches no option, and any future `!== null` / `??` check on that field would read `0` as a real selection. The compliance editor's equivalent select already guards this correctly (`e.target.value ? Number(...) : null`).
+
+### ~~Remove the vestigial `_requestedId` params in shared-actions/user.ts ([#214](https://github.com/The-Moody-Church/mp-charts/issues/214))~~ ✅ COMPLETED
+Done with the authorization settlement (Stage 1 soak 1, #361): `getCurrentUserProfile()` and `getUserAuthorization()` declare no parameter, and the user context calls both with no argument. `user.test.ts` still calls each with a foreign GUID, as a hostile client could, and pins that the session's own GUID is the one read.
 
 ### ~~Admin tool actions: write rate limit, save the validated config, clear the cache first ([#307](https://github.com/The-Moody-Church/mp-charts/issues/307))~~ ✅ COMPLETED
 Found while writing #302's tests, **low** (admin-only, local JSON config, no MP writes). Fixed in `admin/journey-tools/actions.ts` and `admin/compliance-tools/actions.ts` (save and delete in both): (1) both call `enforceRateLimit(session.user.id, "write")` after the admin check; (2) save persists `validate*ToolConfig(tool)`'s parsed value, so keys outside the schema are stripped before `data/*-tools.json` is written; (3) the processing-service cache is cleared straight after the config write, before the feature-access step, so a failure there no longer leaves the service on the old config. The compliance tests' three `it.fails` are now plain tests, the journey file's "current behaviour" test is inverted, and both files gained cache-order and rate-limit refusal tests (14 fail on the old actions).

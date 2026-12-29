@@ -73,6 +73,7 @@ Feature access is controlled via admin-managed User Group mappings:
 - Super-admin groups defined by `ADMIN_USER_GROUP_IDS` env var
 - Server actions enforce access via `requireFeatureAccess()`
 - Admin page at `/admin` for managing feature-to-group assignments
+- The features are declared in `src/app.server.ts` (server-only); `src/lib/authorization.ts` makes every access decision
 
 ## Prerequisites
 
@@ -373,6 +374,8 @@ mp-charts/
 │   │   ├── journeyProcessingService.ts  # Journey workflow processing
 │   │   └── userService.ts               # User profile retrieval
 │   │
+│   ├── app.config.ts                   # This app's client-safe values for the shared files
+│   ├── app.server.ts                   # This app's feature registry (server-only)
 │   ├── instrumentation.ts              # Cache warming on server start
 │   └── proxy.ts                        # Next.js 16 route protection
 │

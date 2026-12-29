@@ -13,8 +13,8 @@ export interface UserGroupOption {
 
 /**
  * Keys that must never be used as a feature name. `loadFeatureAccess()` returns
- * `{ ...DEFAULT_CONFIG }` — a prototype-bearing object — so `config["__proto__"]`
- * is truthy and slips past an `if (!config[feature])` guard. The assignment that
+ * a plain object built afresh on each call (a prototype-bearing one), so
+ * `config["__proto__"]` is truthy and slips past an `if (!config[feature])` guard. The assignment that
  * follows would then write an enumerable property onto `Object.prototype` for the
  * lifetime of the server process.
  */
