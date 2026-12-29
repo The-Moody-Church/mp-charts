@@ -7,7 +7,7 @@
 - Before the merge an independent check ran the hand-added `user-menu.test.tsx` case ("refreshes before the server action when no onClose is supplied") against 19 single-edit mutants of `user-menu.tsx`: four are caught by that case alone. The file passed 25 of 25 runs and 30 of 30 shuffled orders. The same check scanned everything the branch added under the new wording and found nothing it forbids.
 - The manifest for batch 1 (#355) merged first: 173 listed.
 
-## Shared-file manifest regenerated after batch 2 — PR OPEN, not merged
+## Shared-file manifest regenerated after batch 2 — COMPLETED (#357)
 
 Branch `chore/shared-manifest-batch2`. With batch 2 on all three `main` branches, `node scripts/shared-manifest.mjs --compare` reported no drift, and `--write` moved the 12 test files of the family from `pending` to `files`: 185 listed, 22 exempt entries, 52 pending entries. `--check` passes on the 185. Only `shared-manifest.json` and these notes change. The same manifest bytes go to the other two repositories next.
 
@@ -16,7 +16,7 @@ Branch `chore/shared-manifest-batch2`. With batch 2 on all three `main` branches
 - Two mutants of `user-menu.tsx` pass every case (`handleSignOut` not awaited; its errors swallowed). The gap is older than batch 2; it joins the follow-up test gaps.
 - Next families: tooling, then authorization, services and shell, auth and proxy.
 
-## Stage 1 batch 3: tooling, and the leftover comment and test files — PR OPEN, not merged
+## Stage 1 batch 3: tooling, and the leftover comment and test files — COMPLETED (#358)
 
 Branch `chore/stage1-tooling-convergence`. The `tooling` family of the shared-file convergence plus the `comments` and `tests` entries batches 1 and 2 left over. Nothing that ships changes behaviour; no `:dev` soak is needed for that reason.
 
@@ -44,3 +44,17 @@ Measured on `main` (`0f8aa04`) and on the branch, same machine: `npm run lint` e
 Docs updated with the change: CLAUDE.md ("Node Runtime", "Shared-file guard", the SessionGuard note), `.claude/rules/testing.md` and README.md (where the floors live).
 
 Not in this PR: `shared-manifest.json` (the ten paths are still `pending`; after the three PRs merge, `--write` lists them and the two per-app files get `exempt` entries), `src/components/ui/dialog.tsx` and the generated models (handled separately), and the two comments in `.github/dependabot.yml` that list what moves with a Node major (they do not name the workflow literal; CLAUDE.md does).
+
+## Shared-file manifest regenerated after batch 3 — PR OPEN
+
+Branch `chore/stage1-manifest-batch3`. Batch 3 (#358) merged on 2026-12-28 after an independent final check passed, and the same batch merged in the other two repositories. Two commits here:
+
+1. `exempt` gains two entries, added by hand as the rule allows: `tooling.app.json` and `src/__tests__/per-app-test-data.ts`. Each exists at the same path in every app with that app's own content, by design, so neither is ever hash-checked.
+2. `node scripts/shared-manifest.mjs --write` against the other two repositories' `main`: the 11 paths batch 3 converged move from `pending` to `files`. 196 listed, 24 exempt entries, 41 pending entries. `--check` passes on the 196.
+
+Before the write, `--compare` reported the two per-app files as same-path files on no list (the expected finding, closed by commit 1) and no listed path differing. The same manifest bytes go to the other two repositories.
+
+### Still pending in the tooling family
+
+- `src/components/ui/dialog.tsx`: one class list differs in one app; a visible change there, so it is a PR of its own.
+- `src/lib/providers/ministry-platform/models/**`: generated; 544 of 571 paths are already identical.
