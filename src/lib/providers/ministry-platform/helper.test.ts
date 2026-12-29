@@ -172,6 +172,58 @@ describe('MPHelper', () => {
         $globalFilterId: 5,
       }));
     });
+
+    // MP returns at most 1000 rows per request. With neither top nor skip, the
+    // helper keeps asking until a page comes back short.
+    it('fetches the next page after a full one and returns every row, in order', async () => {
+      const firstPage = Array.from({ length: 1000 }, (_, index) => ({ Contact_ID: index + 1 }));
+      const secondPage = [{ Contact_ID: 1001 }, { Contact_ID: 1002 }];
+      mockGetTableRecords.mockResolvedValueOnce(firstPage).mockResolvedValueOnce(secondPage);
+
+      try {
+        const result = await mpHelper.getTableRecords({ table: 'Contacts', filter: 'Active=1' });
+
+        expect(mockGetTableRecords).toHaveBeenCalledTimes(2);
+        expect(mockGetTableRecords).toHaveBeenNthCalledWith(
+          1,
+          'Contacts',
+          expect.objectContaining({ $filter: 'Active=1', $top: 1000, $skip: 0 })
+        );
+        expect(mockGetTableRecords).toHaveBeenNthCalledWith(
+          2,
+          'Contacts',
+          expect.objectContaining({ $filter: 'Active=1', $top: 1000, $skip: 1000 })
+        );
+        expect(result).toHaveLength(1002);
+        expect(result).toEqual([...firstPage, ...secondPage]);
+      } finally {
+        // A page that was never asked for must not answer the next case.
+        mockGetTableRecords.mockReset();
+      }
+    });
+
+    it.each([
+      ['top', { top: 5 }, { $top: 5, $skip: undefined }],
+      ['skip', { skip: 10 }, { $top: undefined, $skip: 10 }],
+    ])('sends one request, as asked, when only %s is given', async (_label, paging, sent) => {
+      mockGetTableRecords.mockResolvedValueOnce([{ Contact_ID: 1 }]);
+
+      const result = await mpHelper.getTableRecords({ table: 'Contacts', ...paging });
+
+      expect(mockGetTableRecords).toHaveBeenCalledTimes(1);
+      expect(mockGetTableRecords).toHaveBeenCalledWith('Contacts', {
+        $select: undefined,
+        $filter: undefined,
+        $orderby: undefined,
+        $groupby: undefined,
+        $having: undefined,
+        $distinct: undefined,
+        $userId: undefined,
+        $globalFilterId: undefined,
+        ...sent,
+      });
+      expect(result).toEqual([{ Contact_ID: 1 }]);
+    });
   });
 
   describe('createTableRecords', () => {

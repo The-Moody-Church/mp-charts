@@ -803,6 +803,26 @@ describe("HttpClient error messages carry no response content (F5)", () => {
     expect(msg).not.toContain("grief");
   });
 
+  // The same rule for every other method: MP answers a refused write or upload
+  // with the same kind of body, and these messages reach the same log lines.
+  it.each([
+    ["post", "POST /tables/Contact_Log", (c: HttpClient) => c.post("/tables/Contact_Log", { Notes: "n" })],
+    ["put", "PUT /tables/Contact_Log", (c: HttpClient) => c.put("/tables/Contact_Log", { Notes: "n" })],
+    ["delete", "DELETE /tables/Contact_Log", (c: HttpClient) => c.delete("/tables/Contact_Log", { id: [1] })],
+    ["postFormData", "POST /files/Contact_Log/1", (c: HttpClient) => c.postFormData("/files/Contact_Log/1", new FormData())],
+    ["putFormData", "PUT /files/1", (c: HttpClient) => c.putFormData("/files/1", new FormData())],
+  ] as const)("does not put the response body in a failed %s's message", async (_method, request, call) => {
+    failWith(`{"error":"${SENTINEL_NOTE}","filter":"${SENTINEL_FILTER}"}`);
+
+    const error = await call(client()).catch((e: Error) => e);
+    expect(error).toBeInstanceOf(Error);
+    const msg = (error as Error).message;
+    // The whole message, so nothing can be appended to it either.
+    expect(msg).toBe(`${request} failed: 500 Internal Server Error`);
+    expect(msg).not.toContain(SENTINEL_NOTE);
+    expect(msg).not.toContain("grief");
+  });
+
   it("logs nothing at all on a failed request — callers do the logging", async () => {
     const spies = {
       log: vi.spyOn(console, "log").mockImplementation(() => {}),

@@ -9,6 +9,7 @@ export const ScheduleRolesSchema = z.object({
   End_Time: z.string().nullable(),
   Notes: z.string().max(2000).nullable(),
   Role_Label: z.string().max(255).nullable(),
+  Sort_Order: z.number().int().nullable(),
 });
 
 export type ScheduleRolesInput = z.infer<typeof ScheduleRolesSchema>;
