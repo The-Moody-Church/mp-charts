@@ -146,11 +146,58 @@ describe("UserProvider — unauthenticated", () => {
     expect(result.current.isLoading).toBe(true);
     expect(mockGetUserAuthorization).not.toHaveBeenCalled();
   });
+
+  // A refresh is a load like any other: with no user to load FOR it must not
+  // call the actions. If it did, the result would be stored for "no user",
+  // which is exactly who a signed-out context serves.
+  it.each([
+    ["there is no session", { data: null, isPending: false }],
+    ["the session has no userGuid", sessionFor("internal-id")],
+  ])("refreshUserProfile calls no action and serves nothing when %s", async (_label, session) => {
+    mockUseSession.mockReturnValue(session);
+    mockGetCurrentUserProfile.mockResolvedValue(profile("Pat"));
+
+    const { result } = renderHook(() => useUser(), { wrapper });
+    await act(async () => {
+      await result.current.refreshUserProfile();
+    });
+
+    expect(mockGetCurrentUserProfile).not.toHaveBeenCalled();
+    expect(mockGetUserAuthorization).not.toHaveBeenCalled();
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.error).toBeNull();
+    expect(result.current.userProfile).toBeNull();
+    expect(result.current.accessibleFeatures).toEqual([]);
+    expect(result.current.isSuperAdmin).toBe(false);
+    expect(extrasOf(result.current)).toEqual([]);
+  });
 });
 
 describe("UserProvider — authenticated", () => {
   beforeEach(() => {
     mockUseSession.mockReturnValue(sessionFor("u-1", "guid-1"));
+  });
+
+  it("does not start a load while the session is still pending, even with a userGuid in hand", async () => {
+    // Pending with a user already in hand: the session is not settled, and
+    // nothing is loaded for a user it may be about to replace.
+    mockUseSession.mockReturnValue({ ...sessionFor("u-1", "guid-1"), isPending: true });
+    mockGetCurrentUserProfile.mockResolvedValue(profile("Pat"));
+
+    const { result, rerender } = renderHook(() => useUser(), { wrapper });
+    await act(async () => {});
+
+    expect(result.current.isLoading).toBe(true);
+    expect(mockGetCurrentUserProfile).not.toHaveBeenCalled();
+    expect(mockGetUserAuthorization).not.toHaveBeenCalled();
+
+    // Once the session settles, the load happens, once.
+    mockUseSession.mockReturnValue(sessionFor("u-1", "guid-1"));
+    rerender();
+
+    await waitFor(() => expect(result.current.userProfile).toEqual(profile("Pat")));
+    expect(mockGetCurrentUserProfile).toHaveBeenCalledTimes(1);
+    expect(mockGetUserAuthorization).toHaveBeenCalledTimes(1);
   });
 
   it("loads profile + authorization when a session is present", async () => {
@@ -320,6 +367,38 @@ describe("UserProvider — authenticated", () => {
     expect(mockGetUserAuthorization).toHaveBeenLastCalledWith();
   });
 
+  it("reads as loading, and serves nothing, while a refresh is in flight", async () => {
+    mockGetCurrentUserProfile.mockResolvedValueOnce(profile("Pat"));
+
+    const { result } = renderHook(() => useUser(), { wrapper });
+    await waitFor(() => expect(result.current.userProfile).toEqual(profile("Pat")));
+
+    // The refresh's profile read is left hanging.
+    const slow = deferred();
+    mockGetCurrentUserProfile.mockImplementationOnce(() => slow.promise);
+    let refresh!: Promise<void>;
+    act(() => {
+      refresh = result.current.refreshUserProfile();
+    });
+
+    // What was loaded before is not served as if it were the refreshed data.
+    expect(result.current.isLoading).toBe(true);
+    expect(result.current.error).toBeNull();
+    expect(result.current.userProfile).toBeNull();
+    expect(result.current.accessibleFeatures).toEqual([]);
+    expect(result.current.isSuperAdmin).toBe(false);
+    expect(extrasOf(result.current)).toEqual([]);
+
+    await act(async () => {
+      slow.resolve(profile("Jo"));
+      await refresh;
+    });
+
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.userProfile).toEqual(profile("Jo"));
+    expect(result.current.accessibleFeatures).toEqual(["feature-one", "feature-two"]);
+  });
+
   // ---------------------------------------------------------------------
   // Characterization tests, written before the setState-in-effect pattern
   // (react-hooks/set-state-in-effect) was refactored away. They pin behaviour
@@ -439,6 +518,30 @@ describe("UserProvider — authenticated", () => {
     expect(result.current.accessibleFeatures).toEqual(["feature-one"]);
     expect(result.current.isSuperAdmin).toBe(false);
     expect(extrasOf(result.current)).toEqual([{ slug: "tool-b" }]);
+  });
+
+  // The error is tagged with the user whose load failed, like the data. It is
+  // that user's error: the next session, or no session, must not be told that
+  // its own load failed.
+  it.each([
+    ["changes to another user", sessionFor("u-2", "guid-2"), true],
+    ["goes away", { data: null, isPending: false }, false],
+  ])("does not serve a failed load's error once the session %s", async (_label, nextSession, loadingNext) => {
+    mockGetCurrentUserProfile.mockRejectedValueOnce(new Error("the first user's failure"));
+
+    const { result, rerender } = renderHook(() => useUser(), { wrapper });
+    await waitFor(() => expect(result.current.error?.message).toBe("the first user's failure"));
+
+    // The next session's own load, if it has one, is left hanging.
+    mockUseSession.mockReturnValue(nextSession);
+    mockGetCurrentUserProfile.mockImplementation(() => new Promise(() => {}));
+    mockGetUserAuthorization.mockImplementation(() => new Promise(() => {}));
+    rerender();
+
+    expect(result.current.error).toBeNull();
+    expect(result.current.isLoading).toBe(loadingNext);
+    expect(result.current.userProfile).toBeNull();
+    expect(result.current.accessibleFeatures).toEqual([]);
   });
 
   it("does not flash loading when the session refetches with data already held", async () => {

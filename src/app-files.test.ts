@@ -24,7 +24,8 @@ import ts from "typescript";
  *   labels and descriptions say what each role may do. Only the shared server
  *   modules listed in SERVER_READERS may import it, so nothing can carry it
  *   into a client chunk by accident. A new shared reader is added to that
- *   list, in every app, in the same change.
+ *   list, in every app, in the same change. The file also imports `fs`, as
+ *   each reader does, so the build itself refuses a client import of it.
  * - Whatever src/app.server.ts imports, every one of its readers loads, and so
  *   does everything that imports a reader. It must therefore load nothing that
  *   leads back to a reader (a load-time cycle). Something heavier than data,
@@ -232,6 +233,18 @@ describe("src/app.server.ts (server-only)", () => {
     const loaded = loadedWith(resolve(ROOT, APP_SERVER)).map(rel);
     expect(loaded.filter((file) => SERVER_READERS.includes(file))).toEqual([]);
     expect(loaded).not.toContain(APP_SERVER);
+  });
+
+  it("is itself a module no client bundle can hold: it imports a Node builtin", () => {
+    // The importer list above is a test. This is the build: a client component
+    // that imported this file would otherwise compile, and the registry would
+    // be in a static chunk. A static import of `fs` (nothing has to use it)
+    // cannot be resolved for the browser, so `next build` refuses the import
+    // and names the component.
+    const specs = moduleRefs(parse(APP_SERVER, read(APP_SERVER)))
+      .filter((ref) => !ref.typeOnly && !ref.lazy)
+      .map((ref) => ref.spec);
+    expect(specs.some((spec) => spec === "fs" || spec === "node:fs")).toBe(true);
   });
 
   it("has readers that no client bundle can hold: each one imports a Node builtin", () => {

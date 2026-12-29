@@ -1,3 +1,6 @@
+// Not a dependency: nothing here calls fs. A client bundle cannot resolve it,
+// so `next build` fails if a client component ever imports this file.
+import "fs";
 import type { DynamicFeatureDefinition, FeatureRegistry } from "@/lib/authorization";
 import { getEnabledJourneyTools } from "@/lib/journey-tools-config";
 import { getEnabledComplianceTools } from "@/lib/compliance-tools-config";
@@ -10,7 +13,8 @@ import { getEnabledComplianceTools } from "@/lib/compliance-tools-config";
  * SERVER-ONLY. The labels and descriptions below say what each role may do,
  * and they must never reach a client chunk: only the shared server modules
  * that src/app-files.test.ts lists may import this file. What a client
- * component needs goes in src/app.config.ts.
+ * component needs goes in src/app.config.ts. The `import "fs"` above is the
+ * build's own refusal of a client import; src/app-files.test.ts requires it.
  *
  * Add an export only when a shared file reads it. src/app.server.test.ts pins
  * the exact export set and values.

@@ -137,7 +137,9 @@ Rule and reasons: the header of `scripts/shared-manifest-lib.mjs`.
     in `FEATURES`**; the `Feature` union is derived from its keys, so a misspelt feature name at any call site still
     fails `tsc`. A feature has no default groups (grants come only from `data/feature-access.json`), and `admin` is
     not declared there. The labels and descriptions say what each role may do, so nothing but the shared server
-    modules listed in `src/app-files.test.ts` may import this file. **Keep its own imports light**: whatever it
+    modules listed in `src/app-files.test.ts` may import this file. Its first import is `import "fs"`, which nothing
+    uses: a client bundle cannot resolve it, so `next build` itself refuses a client component that imports the
+    file (the same test requires the line; do not tidy it away). **Keep its own imports light**: whatever it
     imports is loaded by `authorization.ts` and by everything that imports that, and it must never lead back to
     `authorization.ts` (a load-time cycle; the same test fails on one). A later export that needs a service is a
     function that imports the service when it is called.

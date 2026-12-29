@@ -92,6 +92,8 @@ import {
   requireFeaturePageAccess,
 } from "./authorization";
 import type { Feature } from "./authorization";
+// The mocked module: this is the fixture registry object itself.
+import { FEATURES as FIXTURE_REGISTRY } from "@/app.server";
 
 // The fixture's names are in no app's `Feature` union, so each is cast once here.
 const feature = (name: string) => name as Feature;
@@ -834,6 +836,45 @@ describe("hasFeatureAccess", () => {
     expect(hasFeatureAccess([29, 44, 45], "admin")).toBe(false);
     process.env.ADMIN_USER_GROUP_IDS = "29";
     expect(hasFeatureAccess([44], "admin")).toBe(false);
+  });
+
+  // Two things keep "admin" from being granted through the file: nothing can
+  // declare it, so the read drops the key, and the check refuses it before it
+  // reads anything. This pins the second on its own. The registry type and
+  // each app's own test refuse a declaration of "admin"; if one got through
+  // anyway, the file could hold a grant for it, and only the check would be
+  // left between that grant and the admin screens.
+  describe("the admin feature stays super-admin only even if an app declared it", () => {
+    const adminGrant = { admin: { label: "Admin", description: "", allowedGroupIds: [44] } };
+
+    it("declared in the registry", () => {
+      process.env.ADMIN_USER_GROUP_IDS = "29";
+      const registry = FIXTURE_REGISTRY as Record<string, unknown>;
+      registry.admin = { label: "Admin", description: "Fixture: a declaration no app may make" };
+      try {
+        fileWith(adminGrant);
+        // The grant is really there to be read: this is not the dropped-key case.
+        expect(loadFeatureAccess().admin.allowedGroupIds).toEqual([44]);
+
+        expect(hasFeatureAccess([44], "admin")).toBe(false);
+        expect(getAccessibleFeatures([44])).toEqual([]);
+        expect(hasFeatureAccess([29], "admin")).toBe(true);
+      } finally {
+        delete registry.admin;
+      }
+      expect(Object.keys(FIXTURE_REGISTRY)).toEqual(FIXTURE_KEYS);
+    });
+
+    it("returned by the dynamic-feature hook", () => {
+      process.env.ADMIN_USER_GROUP_IDS = "29";
+      mockGetDynamicFeatures.mockReturnValue([{ key: "admin", label: "Admin", description: "Fixture: not a tool" }]);
+      fileWith(adminGrant);
+      expect(loadFeatureAccess().admin.allowedGroupIds).toEqual([44]);
+
+      expect(hasFeatureAccess([44], "admin")).toBe(false);
+      expect(getAccessibleFeatures([44])).toEqual([]);
+      expect(hasFeatureAccess([29], "admin")).toBe(true);
+    });
   });
 
   it("returns false for a user in no relevant groups", () => {
