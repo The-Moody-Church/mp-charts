@@ -86,6 +86,16 @@ vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce({ ok: true, json: () => Pro
 vi.unstubAllGlobals();
 ```
 
+### Per-app modules (in a shared test)
+A test that is the same bytes in every app (CLAUDE.md, "Shared-file guard") names no app's features. It mocks the per-app module with a fixture and runs the real shared code:
+```typescript
+vi.mock("@/app.server", () => ({
+  FEATURES: { alpha: { label: "Alpha Feature", description: "Fixture: the alpha feature" } },
+  getDynamicFeatures: mockGetDynamicFeatures,
+}));
+```
+`src/lib/authorization.test.ts` does this for `@/app.server` and `src/contexts/user-context.test.tsx` for `@/app.config`; a fixture feature name is passed `as Feature`. This app's real values are pinned in `src/app.server.test.ts` and `src/app.config.test.ts`, so a case that needs this app's feature names or its journey and compliance tools goes there, not in the shared test.
+
 ## Coverage Expectations
 
 - New services and utilities: aim for **100% statement coverage**

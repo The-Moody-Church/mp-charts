@@ -118,8 +118,9 @@ Rule and reasons: the header of `scripts/shared-manifest-lib.mjs`.
   in a tracked file, a commit message or a PR: a path that only the siblings have, a hostname, IP address, server
   path or registry detail, a person's name or data, or an account of something that happened in a sibling app.
   Fixtures in a shared test use made-up data. `--compare` prints sibling-only paths to the terminal only.
-- **What is one app's own goes in a per-app data file, never in the shared file** (Stage 1 batch 3, 2026-12-28). Two
-  exist, at the same path in all three repos, each with that app's own content:
+- **What is one app's own goes in a per-app data file, never in the shared file** (Stage 1 batch 3, 2026-12-28; two
+  more with the authorization family). Four exist, at the same path in all three repos, each with that app's own
+  content:
   - **`tooling.app.json`** (repo root), read by `eslint.config.mjs` and `vitest.config.ts`: whether a leading `_`
     marks an unused name (`eslint.underscoreMarksUnused`), extra files that may call `console.info`
     (`eslint.infoLogFiles`, whole `src/` files, no wildcards), and the coverage floors
@@ -129,11 +130,34 @@ Rule and reasons: the header of `scripts/shared-manifest-lib.mjs`.
     `src/lib/session-guard-ignore-marks.test.ts`) and `ROOT_BUILD_ONLY_EXTRA` (for
     `src/test-only-imports.test.ts`). It is test-only: runtime code may not import it, and it must not spell out the
     ignore attribute's name. A later family's per-app test values are added here as exports, not in a new file.
+  - **`src/app.server.ts`**, SERVER-ONLY, read by `src/lib/authorization.ts`: `FEATURES`, the feature registry (key,
+    label, description, in display order, declared `as const satisfies FeatureRegistry`), the `DynamicFeature` type
+    and `getDynamicFeatures()` (here: the enabled journey and compliance tools). **A new gated feature is one entry
+    in `FEATURES`**; the `Feature` union is derived from its keys, so a misspelt feature name at any call site still
+    fails `tsc`. A feature has no default groups (grants come only from `data/feature-access.json`), and `admin` is
+    not declared there. The labels and descriptions say what each role may do, so nothing but the shared server
+    modules listed in `src/app-files.test.ts` may import this file. **Keep its own imports light**: whatever it
+    imports is loaded by `authorization.ts` and by everything that imports that, and it must never lead back to
+    `authorization.ts` (a load-time cycle; the same test fails on one). A later export that needs a service is a
+    function that imports the service when it is called.
+  - **`src/app.config.ts`**, CLIENT-SAFE plain data, read by `src/contexts/user-context.tsx`:
+    `EMPTY_USER_AUTHORIZATION_EXTRAS`, the empty value of each field `getUserAuthorization()` returns beyond
+    `accessibleFeatures` and `isSuperAdmin` (here `journeyTools` and `complianceTools`). The context takes the field
+    types from that action, so `useUser()` consumers keep exact types with no cast. It ships in client chunks:
+    no imports except `import type` (erased, so a value there can be checked against a type that lives elsewhere),
+    no environment reads, no JSX, and never the feature registry.
+
+  A key is added to `app.config.ts` or `app.server.ts` only when a shared file reads it. `src/app.config.test.ts`
+  and `src/app.server.test.ts` (per-app) pin this app's exact keys and values; `src/app-files.test.ts` (shared)
+  pins the rules both files obey in every app. Nothing security-relevant becomes data: the profile cache TTL, the
+  rate-limit tiers, the auth settings, the proxy matcher, the stored-procedure allowlists and the handling of
+  `ADMIN_USER_GROUP_IDS` stay code.
 
   To change a value, edit this repo's per-app file only. To change a rule, a test or what a key means, change the
-  shared file in all three. Both files are per-app by design and are on no manifest list yet: their `exempt`
-  entries are added when the manifest is regenerated after batch 3, and until then `--compare` reports them as
-  same-path files on no list. This copy of each is public like everything else here.
+  shared file in all three. All four are per-app by design. The two from the authorization family, their two tests
+  and the new shared tests are on no manifest list yet: their entries are added when the manifest is regenerated
+  after that batch, and until then `--compare` reports them as same-path files on no list. This copy of each is
+  public like everything else here.
 
 ## Architecture
 
@@ -215,6 +239,8 @@ Without concurrency control, bursts of 50+ simultaneous connections cause `Conne
 ## Feature Visibility & Access Control
 
 Feature visibility in the home page and sidebar is controlled by RBAC (feature-to-User-Group mappings), not environment variables. Users only see features their User Groups grant access to. Admin users (in `ADMIN_USER_GROUP_IDS` groups) see all features plus the admin settings page.
+
+The features are declared in `src/app.server.ts` (`FEATURES`, plus the enabled journey and compliance tools through `getDynamicFeatures()`); `src/lib/authorization.ts` holds every access decision and is a shared file (see "Shared-file guard"). Grants live in `data/feature-access.json`, written by the admin page. `loadFeatureAccess()` builds a fresh config on every call, so changing what it returns changes nothing until it is saved, and **a file that cannot be read or parsed is ignored whole**: the built-in defaults apply, which grant nothing, and the log says `[authorization] feature-access.json could not be used; …`. An empty or missing file is a normal state and logs nothing.
 
 ## Key Development Practices
 
