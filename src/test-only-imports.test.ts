@@ -5,6 +5,7 @@ import { builtinModules } from "module";
 import { dirname, join, relative, resolve, sep } from "path";
 import ts from "typescript";
 import { assertProjectFiles, packageNodes, reachProduction, resolveDep } from "../scripts/audit-gate-lib.mjs";
+import { ROOT_BUILD_ONLY_EXTRA } from "./__tests__/per-app-test-data";
 
 /**
  * The npm audit gate's production_via_optional_peer exception (unused since
@@ -52,8 +53,18 @@ const TEST_SETUP = "src/test-setup.ts";
 
 /** Root-level source files Next loads at runtime (cache-handler.js via require.resolve in next.config.ts). */
 const ROOT_RUNTIME = ["cache-handler.js", "next.config.ts"];
-/** Root-level source files that never reach the image (build, lint and test tooling). */
-const ROOT_BUILD_ONLY = ["eslint.config.mjs", "next-env.d.ts", "postcss.config.mjs", "tailwind.config.js", "vitest.config.ts"];
+/**
+ * Root-level source files that never reach the image (build, lint and test tooling): the ones every app has, then
+ * this app's own from the per-app test data.
+ */
+const ROOT_BUILD_ONLY = [
+  "eslint.config.mjs",
+  "next-env.d.ts",
+  "postcss.config.mjs",
+  "tailwind.config.js",
+  "vitest.config.ts",
+  ...ROOT_BUILD_ONLY_EXTRA,
+];
 
 /** Runtime imports of packages that are not direct dependencies, and why each ships anyway. */
 const TRANSITIVE_ALLOWED: Record<string, string> = {
@@ -355,13 +366,15 @@ describe("runtime imports stay inside the shipped production graph", () => {
     expect(importProblem(file, "@/../node_modules/picomatch/index.js")).toMatch(/outside src/);
     expect(importProblem(file, "@/../scripts/audit-gate-lib.mjs")).toMatch(/outside src/);
     // A mock, test or the test setup is never scanned as runtime code, so runtime code may not import one.
-    expect(importProblem(file, "@/components/dashboard/__tests__/venn-diagram.test")).toMatch(/test, mock or test-setup/);
+    expect(importProblem(file, "@/proxy.test")).toMatch(/test, mock or test-setup/);
+    // The per-app test data is not a *.test file; its __tests__ directory is what keeps it out of runtime code.
+    expect(importProblem(file, "@/__tests__/per-app-test-data")).toMatch(/test, mock or test-setup/);
     expect(importProblem(file, "./auth-helpers.test")).toMatch(/test, mock or test-setup/);
     expect(importProblem(file, "../test-setup")).toMatch(/test, mock or test-setup/);
     expect(importProblem(file, "@/test-setup")).toMatch(/test, mock or test-setup/);
     expect(importProblem(file, "./no-such-module")).toMatch(/resolves to no file/);
     expect(importProblem(file, "../../cache-handler.js")).toBeNull();
-    for (const spec of ["@/lib/auth", "./auth", "./auth.js", "@/lib/auth.ts", "../app/globals.css", "@/components/dashboard"]) {
+    for (const spec of ["@/lib/auth", "./auth", "./auth.js", "@/lib/auth.ts", "../app/globals.css", "@/components/processing"]) {
       expect(importProblem(file, spec), spec).toBeNull();
     }
   });
@@ -373,8 +386,9 @@ describe("next.config.ts changes nothing about what ships without an import", ()
    * serverExternalPackages, turbopack (resolveAlias), webpack, transpilePackages
    * and images all change what ships or how; adding one fails here until it is
    * reviewed against scripts/check-standalone.mjs and listed. `images` is
-   * `{ unoptimized: true }` only (N14): it adds no pattern and turns the
-   * optimizer off; `logging` and `poweredByHeader` change no output.
+   * `{ unoptimized: true }` only (N14; src/lib/next-config.test.ts pins the
+   * value): it adds no pattern, which the extglob check below holds, and turns
+   * the optimizer off; `logging` and `poweredByHeader` change no output.
    */
   const REVIEWED_OPTIONS = [
     "cacheComponents",

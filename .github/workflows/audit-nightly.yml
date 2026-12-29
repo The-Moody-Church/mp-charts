@@ -8,16 +8,12 @@ name: Nightly Audit
 # non-zero the `build-scan-and-push` job is skipped, so no image ships.
 #
 # The problem is that a red `verify` on some unrelated push looks like any other
-# CI failure — nobody connects it to "no image was pushed." That has caused
-# three silent production freezes:
-#   - 2026-07-10, after #190
-#   - a 27-day freeze discovered 2026-08-06 (see docs/status.md)
-#   - 2026-08-17, nanoid GHSA-2v37-7h3g-55p8 (this workflow's PR)
+# CI failure, and nobody connects it to "no image was pushed". Production then
+# stays frozen on the last image until someone tries to deploy and finds out.
 #
 # This job runs the same audit on a schedule, against unchanged code, so a newly
 # published advisory surfaces as its own unambiguous failure the next morning
-# instead of being discovered whenever someone next tries to deploy. Same reason
-# codeql.yml carries a weekly schedule.
+# instead of being discovered whenever someone next tries to deploy.
 
 on:
   schedule:
@@ -25,6 +21,11 @@ on:
     # freeze is known about rather than discovered mid-deploy.
     - cron: '0 12 * * *'
   workflow_dispatch:
+
+# The job only reads: it checks out the code and asks the npm registry about
+# the lockfile.
+permissions:
+  contents: read
 
 jobs:
   audit:
@@ -39,7 +40,10 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v7
         with:
-          node-version-file: .nvmrc
+          # The Node major of the Dockerfile base image and of the `verify` job
+          # in docker-build-push.yml. scripts/node-base-image.test.ts fails
+          # when a workflow and the base image disagree.
+          node-version: 24
           cache: npm
 
       - name: Install dependencies
@@ -53,5 +57,11 @@ jobs:
       # production_via_optional_peer field; a unit test in
       # scripts/audit-gate-lib.test.ts fails once the package has left the
       # production tree, until you do).
+      #
+      # `npm audit` exits 1 for a real advisory and for a registry outage alike.
+      # The script retries only the "audit endpoint returned an error" case (3
+      # attempts, 30s apart): a real advisory still fails on the first pass, and
+      # an endpoint that is still down after 3 attempts FAILS the step. It never
+      # passes on an error. The rules are in the header of scripts/audit-gate.mjs.
       - name: Audit npm dependencies
         run: node scripts/audit-gate.mjs

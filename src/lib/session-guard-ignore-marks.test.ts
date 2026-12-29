@@ -2,21 +2,15 @@ import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync, statSync } from "fs";
 import { join, relative } from "path";
 import { SESSION_GUARD_IGNORE_ATTRIBUTE } from "./unsaved-changes";
+import { SESSION_GUARD_IGNORE_MARKS } from "../__tests__/per-app-test-data";
 
 // Batch 6: a live SEARCH box must never hold member data on screen after the
 // session ends, so each one carries data-session-guard-ignore. Pins the exact
 // count per file: removing a mark, or adding a search input without one where
-// a mark already exists, fails here. A NEW file with a search box must be
-// added to this list (the "no other file" test fails until it is reviewed).
-const EXPECTED: Record<string, number> = {
-  "src/components/contact-lookup/contact-lookup-search.tsx": 1,
-  "src/components/processing/processing-search-bar.tsx": 1,
-  "src/components/admin/permissions/permissions-admin.tsx": 1,
-  "src/components/manage-members/manage-members-shell.tsx": 1,
-  // program, group and paused-group pickers
-  "src/components/admin/journey-tools/journey-tool-editor.tsx": 3,
-  "src/components/admin/compliance-tools/compliance-tool-editor.tsx": 3,
-};
+// a mark already exists, fails here. A NEW file with a mark must be added to
+// the list (the "no other file" test fails until it is reviewed). The list is
+// each app's own: SESSION_GUARD_IGNORE_MARKS in the per-app test data.
+const EXPECTED = SESSION_GUARD_IGNORE_MARKS;
 
 const root = process.cwd();
 
@@ -38,7 +32,7 @@ describe("live search inputs are marked data-session-guard-ignore", () => {
     expect(count(src)).toBe(expected);
   });
 
-  it("no other source file uses the mark (a new one must be listed above)", () => {
+  it("no other source file uses the mark (a new one must be listed in the per-app test data)", () => {
     const marked = sourceFiles(join(root, "src"))
       .map((f) => relative(root, f))
       .filter((f) => f !== "src/lib/unsaved-changes.ts")

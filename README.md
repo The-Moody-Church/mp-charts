@@ -556,7 +556,8 @@ Tests are configured in `vitest.config.ts`:
 - Environment variables stubbed in `src/test-setup.ts`
 - Coverage measures all of `src/` (`coverage.include`), so untested files count as 0%; auto-generated models and the
   model-generator CLI are excluded
-- `coverage.thresholds` fail `npm run test:coverage` if coverage drops below the current floors
+- The coverage floors (`vitest.coverageThresholds` in `tooling.app.json`, read by `vitest.config.ts`) fail
+  `npm run test:coverage` if coverage drops below them
 - Supports TypeScript path aliases
 
 ## Development
