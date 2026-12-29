@@ -155,6 +155,27 @@ describe('sanitizeGuid', () => {
   it('throws on SQL injection attempt', () => {
     expect(() => sanitizeGuid("'; DROP TABLE Contacts; --")).toThrow('Invalid GUID format');
   });
+
+  // The value must be a GUID and nothing else: one that is only part of a
+  // longer string would carry the rest into the filter with it.
+  it.each([
+    ['a letter', 'x'],
+    ['a space', ' '],
+    ['a filter fragment', "1=1 OR User_GUID='"],
+    ['another GUID', '12345678-1234-1234-1234-123456789abc'],
+  ])('throws when %s comes before a valid GUID', (_label, prefix) => {
+    expect(() => sanitizeGuid(`${prefix}12345678-1234-1234-1234-123456789abc`)).toThrow('Invalid GUID format');
+  });
+
+  it.each([
+    ['a letter', 'x'],
+    ['a space', ' '],
+    ['a newline', '\n'],
+    ['a filter fragment', "' OR '1'='1"],
+    ['one more hex digit', 'd'],
+  ])('throws when %s comes after a valid GUID', (_label, suffix) => {
+    expect(() => sanitizeGuid(`12345678-1234-1234-1234-123456789abc${suffix}`)).toThrow('Invalid GUID format');
+  });
 });
 
 /**

@@ -45,7 +45,7 @@ Docs updated with the change: CLAUDE.md ("Node Runtime", "Shared-file guard", th
 
 Not in this PR: `shared-manifest.json` (the ten paths are still `pending`; after the three PRs merge, `--write` lists them and the two per-app files get `exempt` entries), `src/components/ui/dialog.tsx` and the generated models (handled separately), and the two comments in `.github/dependabot.yml` that list what moves with a Node major (they do not name the workflow literal; CLAUDE.md does).
 
-## Shared-file manifest regenerated after batch 3 — PR OPEN
+## Shared-file manifest regenerated after batch 3 — COMPLETED (#359)
 
 Branch `chore/stage1-manifest-batch3`. Batch 3 (#358) merged on 2026-12-28 after an independent final check passed, and the same batch merged in the other two repositories. Two commits here:
 
@@ -58,3 +58,36 @@ Before the write, `--compare` reported the two per-app files as same-path files 
 
 - `src/components/ui/dialog.tsx`: one class list differs in one app; a visible change there, so it is a PR of its own.
 - `src/lib/providers/ministry-platform/models/**`: generated; 544 of 571 paths are already identical.
+
+## Stage 1 batch 4: one generated-models snapshot, and tests for the gaps found by mutation — COMPLETED (#360, merged 2026-12-29)
+
+Branch `chore/stage1-models-and-test-gaps`, two parts as separate commits, then review fixes as further commits. Nothing that ships changes behaviour. mp-senior-care and event-manager take the same bytes in their own PRs.
+
+**Part M, generated models.** `src/lib/providers/ministry-platform/models/` held a different generator run in each repository; 544 of the 571 paths already matched. The directory now holds one snapshot for all three: the newest of the three runs (2026-07-02: 282 tables, 565 files), byte for byte, plus the six files of three tables that only this repository's older run (2026-01-27) has. 285 tables, 571 files. The generator was not run and no model or schema file was edited by hand.
+
+- Here: 7 files modified (`BackgroundChecks`, `Pledges`, `ScheduleRoles` and their schemas gain optional nullable columns; `index.ts`), 14 added (`DeploymentLogs`, `DpCharts`, `PocketPlatformSocialMediaProviders`, `StatisticsLogs`, `WaitStatsBaseline`, `WaitStatsHistory`, `WaitTypes`, model and schema each), none deleted.
+- Decision: the three `Z…Notifications` tables are kept. Neither later generator run returned them, and nothing imports them, but whether they still exist could not be checked: on 2026-12-28 the read-only schema lookup gave the same "no schema" answer for them as for a made-up table name, and its table index also lacks tables that do exist. The batch's rule for that case is to keep the file. The first version of this branch deleted the six files; a review fix restored them, with the bytes they have on `main`.
+- `index.ts` is the newest run's file with the three `Z…Notifications` export lines added after its last line, where the older run has them. Every line is one a generator run wrote. Its header is the newest run's and still says "282 of 282 tables", while the file exports 285.
+- Nothing this app uses changes: the only model files imported outside the directory are `ContactLog.ts`, `ContactLogSchema.ts` (the `.pick()` source in `src/services/contactLogService.ts`) and `ContactLogTypes.ts`, and none of them is among the 21 changed paths. The models barrel exports no `Schema` file. In the build made here after the review fixes, the only model module in the server source maps is `ContactLogSchema.ts`.
+- `.claude/references/ministryplatform.schema.md` is not in this batch and now lags the models: it lacks the seven added tables (278 tables against 285).
+
+**Part T, missing tests.** Eight shared test files gain 45 cases at run time (+454 lines, none removed): `src/lib/rate-limit.test.ts` (8), the MP provider's `utils/http-client.test.ts` (5), `utils/filter-sanitize.test.ts` (9), `helper.test.ts` (3) and `services/procedure.service.test.ts` (2), `src/components/contact-logs/actions.test.ts` (11), and the two user-menu tests (6 and 1). Each case fails on a mutant of shared code that every test passed on before. Run here on the committed bytes: 45 of 45 mutants caught. Test files only.
+
+- Left open: the three mutants that belong to `src/auth.test.ts`. They need `src/lib/auth.ts`, which the three repositories do not share yet.
+- Two rate-limit cases read the module's private request log through a short-lived spy on `Map.prototype.set`: the periodic cleanup changes nothing `checkRateLimit` returns, so nothing else can observe it without a source change.
+- The existing case "retains entries still within window during cleanup" still asserts the opposite of its title; a new case asserts what the title says.
+- `user-menu.test.tsx` gains one case, not two. The first version of the branch had a second case, "awaits the server action, so a failed sign-out rejects the click handler itself", and review found that it claimed more than it checked: it failed on the same mutants as the first case and at the same first assertion, and it passed on a handler that calls `handleSignOut().then(() => {})` without awaiting. It was removed. The remaining case, "does not swallow a failed sign-out", catches all three recorded mutants (not awaited, swallowed, fired and swallowed), and its comment says why it catches the first: `vi.fn` observes every promise it returns, so the failure is reported only when the click handler chained on the action's promise.
+
+**Checks** (local Node 26; `main` is `3969eff`): lint and `tsc` exit 0; `npm run test:run` 116 files and 2598 tests on `main`, 116 files and 2643 tests here; `npm run build`, `check:standalone` and `check:shells` exit 0, same route table.
+
+**The one expected red check.** The 8 test files are listed in `shared-manifest.json`, so on a commit that changes one of them the guard's two cases in `scripts/shared-manifest-lib.test.ts` fail (2 failed, the rest passed) and `--check` names exactly the changed paths. `--write` needs the changed files committed in all three repositories first; the manifest commit that follows turns the branch green. No waiver, no hand-edited hash. This happened twice on the branch: after the tests commit (8 paths), and after the review fix to `user-menu.test.tsx` (1 path), each followed by its own `--write` commit.
+
+CI pushes the `dev` image tag from every branch commit whose `verify` passes. On this branch those are the models commit (`913a3b1`), the first manifest commit (`b7d3cdc`), the models review fix (`6193c9a`: it changes no listed file, so the first manifest still matched) and the second manifest commit, which is the branch head. Nothing in those images behaves differently from `main`'s.
+
+### Follow-ups
+
+- The models glob is still `pending`. `--compare` notes that all 571 paths are now identical; listing them means removing the entry by hand and running `--write`. A regeneration in one repository would then fail the guard until it is copied to the other two, which is the point, but it is a decision of its own. Until then a regeneration here alone goes unnoticed, and the entry's reason in `shared-manifest.json` ("they stay one pending glob until that copy is made") describes the state before this batch.
+- One real `npm run mp:generate:models` run, copied to all three, would bring the models and the schema reference up to date together, and would settle the three `Z…Notifications` tables: the script cleans the directory first, so they go if Ministry Platform no longer returns them. The 2026-07-02 snapshot is already behind the live schema: on 2026-12-28 the read-only lookup showed a fifth column on `Statistics_Logs` (`Sample_Percent`) that the snapshot lacks.
+- The JSDoc examples in `src/lib/providers/ministry-platform/helper.ts` import `ContactLogSchema` from the models barrel, which exports no `Schema` file. Comment only.
+- A click handler that chains on the action without awaiting it (`handleSignOut().then(() => {})`) still passes `user-menu.test.tsx`. Nothing returns or consumes the handler's promise, so a test cannot tell the two apart without a source change, and in a browser they behave the same.
+- Mutants near the new cases that still pass every test, on `main` as on this branch, for a later tests batch: `Math.ceil` to `Math.round` in the retry-after seconds (the new case uses 39.5 s, which rounds to 40 either way); the cleanup interval doubled; a refused request also recorded; `put` appending the response body only below status 500; `post` building its message from the raw endpoint; the first GUID group accepting more than 8 hex digits; `getProcedures` not awaiting `ensureValidToken`; and the wrong "omitted" reason for a session with no user id.

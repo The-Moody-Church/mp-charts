@@ -234,6 +234,30 @@ describe("UserMenu", () => {
     expect(alertSpy).not.toHaveBeenCalled();
   });
 
+  // The server action rejects when it cannot finish (see actions.ts: a missing
+  // or unusable URL setting, after the local session is already cleared). The
+  // menu has no way to show that, so it must at least not hide it.
+  //
+  // This also fails when the menu calls the action without awaiting it. `vi.fn`
+  // observes every promise it returns (for `mock.settledResults`), so the
+  // action's own promise never counts as unhandled here: the failure is
+  // reported only when the click handler chained on that promise, which an
+  // `await` does.
+  it("does not swallow a failed sign-out", async () => {
+    const failure = new Error("sign-out failed");
+    mockHandleSignOut.mockRejectedValue(failure);
+
+    const escaped = await captureUnhandledRejections(async () => {
+      const menu = await openMenu();
+      fireEvent.click(menu.getByRole("menuitem", { name: /sign out/i }));
+
+      await waitFor(() => expect(mockHandleSignOut).toHaveBeenCalledTimes(1));
+    });
+
+    expect(escaped).toEqual([failure]);
+    expect(alertSpy).not.toHaveBeenCalled();
+  });
+
   describe("identity header fallbacks", () => {
     it("falls back to First_Name when Nickname is absent", async () => {
       const menu = await openMenu(undefined, { ...profile, Nickname: "" });

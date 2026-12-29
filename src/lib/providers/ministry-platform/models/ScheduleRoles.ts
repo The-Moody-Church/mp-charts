@@ -28,6 +28,8 @@ export interface ScheduleRoles {
    * Max length: 255 characters
    */
   Role_Label?: string /* max 255 chars */ | null;
+
+  Sort_Order?: number /* 32-bit integer */ | null;
 }
 
 export type ScheduleRolesRecord = ScheduleRoles;

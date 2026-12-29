@@ -77,6 +77,25 @@ describe('ProcedureService', () => {
       const service = createService(TEST_PROCS);
       await expect(service.executeProcedure('bad')).rejects.toThrow('Proc failed');
     });
+
+    it('has a valid token before it sends the request', async () => {
+      const order: string[] = [];
+      mockEnsureValidToken.mockImplementationOnce(async () => {
+        // Settle on a later macrotask: a caller that did not AWAIT the token
+        // would send the request first.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        order.push('token');
+      });
+      mockGet.mockImplementationOnce(async () => {
+        order.push('request');
+        return [];
+      });
+      const service = createService(TEST_PROCS);
+
+      await service.executeProcedure('TestProc');
+
+      expect(order).toEqual(['token', 'request']);
+    });
   });
 
   describe('executeProcedureWithBody', () => {
@@ -94,6 +113,23 @@ describe('ProcedureService', () => {
       mockPost.mockRejectedValueOnce(new Error('Write failed'));
       const service = createService(TEST_PROCS);
       await expect(service.executeProcedureWithBody('bad', {})).rejects.toThrow('Write failed');
+    });
+
+    it('has a valid token before it sends the request', async () => {
+      const order: string[] = [];
+      mockEnsureValidToken.mockImplementationOnce(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        order.push('token');
+      });
+      mockPost.mockImplementationOnce(async () => {
+        order.push('request');
+        return [];
+      });
+      const service = createService(TEST_PROCS);
+
+      await service.executeProcedureWithBody('WriteProc', { key: 'value' });
+
+      expect(order).toEqual(['token', 'request']);
     });
   });
 

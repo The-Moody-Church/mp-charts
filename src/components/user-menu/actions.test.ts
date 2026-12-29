@@ -29,6 +29,7 @@ vi.mock('next/navigation', () => ({
 
 import { handleSignOut } from './actions';
 import { rememberIdToken, __resetIdTokenStore } from '@/lib/id-token-store';
+import { MP_PROVIDER_ID } from '@/lib/auth-endsession';
 
 const GUID = 'ab12cd34-ef56-7890-abcd-ef1234567890';
 const signedIn = { user: { id: 'user-1', userGuid: GUID } };
@@ -204,6 +205,83 @@ describe('handleSignOut', () => {
       expect(redirectedTo().searchParams.get('id_token_hint')).toBe('secret.jwt.value');
       const logged = JSON.stringify([...warn.mock.calls, ...error.mock.calls]);
       expect(logged).not.toContain('secret.jwt.value');
+    });
+
+    // The fallback. The process-wide store gives each token out once and is
+    // emptied by a restart, so a signed-in user can have nothing there; the
+    // hint then comes from the user's MP account row.
+
+    it('falls back to the ID token on the MP account row, and says nothing', async () => {
+      mockGetSession.mockResolvedValue(signedIn);
+      mockFindAccountByUserId.mockResolvedValue([
+        { providerId: 'another-provider', idToken: 'other.provider.jwt' },
+        { providerId: MP_PROVIDER_ID, idToken: 'row.token.jwt' },
+      ]);
+
+      await handleSignOut();
+
+      expect(mockFindAccountByUserId).toHaveBeenCalledWith('user-1');
+      expect(redirectedTo().searchParams.get('id_token_hint')).toBe('row.token.jwt');
+      expect(warn).not.toHaveBeenCalled();
+      expect(error).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['no account rows', []],
+      ["only another provider's row", [{ providerId: 'another-provider', idToken: 'other.provider.jwt' }]],
+      ['no row list at all', null],
+    ])('still signs out with %s, and says why (no-mp-account)', async (_label, rows) => {
+      mockGetSession.mockResolvedValue(signedIn);
+      mockFindAccountByUserId.mockResolvedValue(rows);
+
+      await handleSignOut();
+
+      expect(mockSignOut).toHaveBeenCalledTimes(1);
+      // Another provider's token is never sent to MP in its place.
+      expect(redirectedTo().searchParams.has('id_token_hint')).toBe(false);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringMatching(/^\[signout\] id_token_hint omitted \(no-mp-account\)/)
+      );
+      // A normal state, not a failed lookup.
+      expect(error).not.toHaveBeenCalled();
+    });
+
+    it('still signs out when the MP account row has no ID token, and says why (account-has-no-id-token)', async () => {
+      mockGetSession.mockResolvedValue(signedIn);
+      mockFindAccountByUserId.mockResolvedValue([{ providerId: MP_PROVIDER_ID, idToken: null }]);
+
+      await handleSignOut();
+
+      expect(mockSignOut).toHaveBeenCalledTimes(1);
+      expect(redirectedTo().searchParams.has('id_token_hint')).toBe(false);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringMatching(/^\[signout\] id_token_hint omitted \(account-has-no-id-token\)/)
+      );
+      expect(error).not.toHaveBeenCalled();
+    });
+
+    it('looks for the hint before it clears the session', async () => {
+      // The session is how the user is identified, and signing out destroys
+      // it: a lookup made afterwards finds nothing.
+      const order: string[] = [];
+      mockGetSession.mockImplementationOnce(async () => {
+        order.push('getSession');
+        return signedIn;
+      });
+      mockFindAccountByUserId.mockImplementationOnce(async () => {
+        order.push('findAccountByUserId');
+        return [{ providerId: MP_PROVIDER_ID, idToken: 'row.token.jwt' }];
+      });
+      mockSignOut.mockImplementationOnce(async () => {
+        order.push('signOut');
+      });
+
+      await handleSignOut();
+
+      expect(order).toEqual(['getSession', 'findAccountByUserId', 'signOut']);
+      expect(redirectedTo().searchParams.get('id_token_hint')).toBe('row.token.jwt');
     });
   });
 });

@@ -47,6 +47,7 @@ import {
   createContactLog,
   updateContactLog,
   createAutoContactLog,
+  getCurrentUserMpUserId,
 } from './actions';
 
 const mockSession = {
@@ -88,6 +89,13 @@ describe('contact-logs actions', () => {
       Notes: 'Test note',
       Contact_Log_Type_ID: 1,
     };
+
+    it('requires the contact-lookup feature', async () => {
+      mockCreateContactLog.mockResolvedValueOnce({ Contact_Log_ID: 1 });
+      await createContactLog(validInput);
+      expect(mockRequireFeatureAccess).toHaveBeenCalledTimes(1);
+      expect(mockRequireFeatureAccess).toHaveBeenCalledWith('contact-lookup');
+    });
 
     it('should enforce write rate limit', async () => {
       mockCreateContactLog.mockResolvedValueOnce({ Contact_Log_ID: 1 });
@@ -152,11 +160,29 @@ describe('contact-logs actions', () => {
   });
 
   describe('updateContactLog', () => {
+    it('requires the contact-lookup feature', async () => {
+      mockGetContactLogById.mockResolvedValueOnce({ Contact_Log_ID: 1, Made_By: 99 });
+      mockUpdateContactLog.mockResolvedValueOnce({ Contact_Log_ID: 1 });
+      await updateContactLog(1, { Notes: 'Updated' });
+      expect(mockRequireFeatureAccess).toHaveBeenCalledTimes(1);
+      expect(mockRequireFeatureAccess).toHaveBeenCalledWith('contact-lookup');
+    });
+
     it('should enforce write rate limit', async () => {
       mockGetContactLogById.mockResolvedValueOnce({ Contact_Log_ID: 1, Made_By: 99 });
       mockUpdateContactLog.mockResolvedValueOnce({ Contact_Log_ID: 1 });
       await updateContactLog(1, { Notes: 'Updated' });
       expect(mockEnforceRateLimit).toHaveBeenCalledWith('user-1', 'write');
+    });
+
+    it('refuses, before reading any log, when the session has no MP User_ID', async () => {
+      // Without a User_ID there is nobody to compare Made_By with, and nobody
+      // to attribute the edit to.
+      mockGetMpUserId.mockReturnValueOnce(undefined);
+
+      await expect(updateContactLog(1, { Notes: 'Updated' })).rejects.toThrow('Failed to update contact log');
+      expect(mockGetContactLogById).not.toHaveBeenCalled();
+      expect(mockUpdateContactLog).not.toHaveBeenCalled();
     });
 
     it('should throw for invalid contactLogId', async () => {
@@ -237,7 +263,69 @@ describe('contact-logs actions', () => {
     });
   });
 
+  describe('getCurrentUserMpUserId', () => {
+    it('requires the contact-lookup feature', async () => {
+      await getCurrentUserMpUserId();
+      expect(mockRequireFeatureAccess).toHaveBeenCalledTimes(1);
+      expect(mockRequireFeatureAccess).toHaveBeenCalledWith('contact-lookup');
+    });
+
+    it("returns the session's MP User_ID", async () => {
+      await expect(getCurrentUserMpUserId()).resolves.toBe(99);
+      expect(mockGetMpUserId).toHaveBeenCalledWith(mockSession);
+    });
+
+    it('returns null when the session has no MP User_ID', async () => {
+      mockGetMpUserId.mockReturnValueOnce(undefined);
+      await expect(getCurrentUserMpUserId()).resolves.toBeNull();
+    });
+
+    it('returns null instead of throwing when access is refused', async () => {
+      mockRequireFeatureAccess.mockRejectedValueOnce(new Error('Forbidden'));
+      await expect(getCurrentUserMpUserId()).resolves.toBeNull();
+      expect(mockGetMpUserId).not.toHaveBeenCalled();
+    });
+  });
+
   describe('createAutoContactLog', () => {
+    it('requires the contact-lookup feature', async () => {
+      await createAutoContactLog(42, 1, 'User viewed the profile');
+      expect(mockRequireFeatureAccess).toHaveBeenCalledTimes(1);
+      expect(mockRequireFeatureAccess).toHaveBeenCalledWith('contact-lookup');
+    });
+
+    it('enforces the write rate limit', async () => {
+      await createAutoContactLog(42, 1, 'User viewed the profile');
+      expect(mockEnforceRateLimit).toHaveBeenCalledTimes(1);
+      expect(mockEnforceRateLimit).toHaveBeenCalledWith('user-1', 'write');
+    });
+
+    it('returns false and writes nothing when the caller is rate limited', async () => {
+      mockEnforceRateLimit.mockImplementationOnce(() => {
+        throw new Error('Rate limit exceeded. Try again in 60 seconds.');
+      });
+
+      try {
+        const result = await createAutoContactLog(42, 1, 'User viewed the profile');
+
+        expect(result).toBe(false);
+        expect(mockCreateContactLog).not.toHaveBeenCalled();
+      } finally {
+        // A refusal that was never reached must not answer the next case.
+        mockEnforceRateLimit.mockReset();
+      }
+    });
+
+    it('returns false and writes nothing when the session has no MP User_ID', async () => {
+      // The log would be written with no author to stamp or audit.
+      mockGetMpUserId.mockReturnValueOnce(undefined);
+
+      const result = await createAutoContactLog(42, 1, 'User viewed the profile');
+
+      expect(result).toBe(false);
+      expect(mockCreateContactLog).not.toHaveBeenCalled();
+    });
+
     it('should personalize notes with user name', async () => {
       mockCreateContactLog.mockResolvedValueOnce({ Contact_Log_ID: 1 });
 
