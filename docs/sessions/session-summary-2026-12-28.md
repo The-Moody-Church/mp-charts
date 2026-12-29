@@ -58,3 +58,30 @@ Before the write, `--compare` reported the two per-app files as same-path files 
 
 - `src/components/ui/dialog.tsx`: one class list differs in one app; a visible change there, so it is a PR of its own.
 - `src/lib/providers/ministry-platform/models/**`: generated; 544 of 571 paths are already identical.
+
+## Stage 1 batch 4: one generated-models snapshot, and tests for the gaps found by mutation — PR OPEN (#360)
+
+Branch `chore/stage1-models-and-test-gaps`, two parts as separate commits. Nothing that ships changes behaviour. mp-senior-care and event-manager take the same bytes in their own PRs. (The manifest PR in the section above merged as #359.)
+
+**Part M, generated models.** `src/lib/providers/ministry-platform/models/` held a different generator run in each repository; 544 of the 571 paths already matched. The directory now holds the newest of the three runs (2026-07-02: 282 tables, 565 files), byte for byte. The generator was not run and no file was edited by hand; `index.ts` is that run's own output.
+
+- Here: 7 files modified (`BackgroundChecks`, `Pledges`, `ScheduleRoles` and their schemas gain optional nullable columns; `index.ts`), 14 added (`DeploymentLogs`, `DpCharts`, `PocketPlatformSocialMediaProviders`, `StatisticsLogs`, `WaitStatsBaseline`, `WaitStatsHistory`, `WaitTypes`, model and schema each), 6 deleted (`ZEventNotifications`, `ZFormNotifications`, `ZOppNotifications`, model and schema each).
+- Decision: the three `Z…Notifications` tables are dropped. Neither later generator run returned them, a read-only schema lookup on 2026-12-28 does not know them, and nothing imports them. The lookup sees only what its API user can see, so this is "not visible", not a proven drop; the files are in git history.
+- Nothing this app uses changes: the only model files imported outside the directory are `ContactLog.ts`, `ContactLogSchema.ts` (the `.pick()` source in `src/services/contactLogService.ts`) and `ContactLogTypes.ts`, and none of them is among the 27 changed paths. The models barrel exports no `Schema` file.
+- `.claude/references/ministryplatform.schema.md` is not in this batch and now lags the models: it lists the three deleted tables and lacks the seven added ones (278 tables against 282).
+
+**Part T, missing tests.** Eight shared test files gain 46 cases at run time (+496 lines, none removed): `src/lib/rate-limit.test.ts` (8), the MP provider's `utils/http-client.test.ts` (5), `utils/filter-sanitize.test.ts` (9), `helper.test.ts` (3) and `services/procedure.service.test.ts` (2), `src/components/contact-logs/actions.test.ts` (11), and the two user-menu tests (6 and 2). Each case fails on a mutant of shared code that every test passed on before. Run here on the committed bytes: 45 of 45 mutants caught. Test files only.
+
+- Left open: the three mutants that belong to `src/auth.test.ts`. They need `src/lib/auth.ts`, which the three repositories do not share yet.
+- Two rate-limit cases read the module's private request log through a short-lived spy on `Map.prototype.set`: the periodic cleanup changes nothing `checkRateLimit` returns, so nothing else can observe it without a source change.
+- The existing case "retains entries still within window during cleanup" still asserts the opposite of its title; a new case asserts what the title says.
+
+**Checks** (local Node 26; `main` is `3969eff`): lint and `tsc` exit 0; `npm run test:run` 116 files and 2598 tests on `main`, 116 files and 2644 tests here; `npm run build`, `check:standalone` and `check:shells` exit 0, same route table.
+
+**The one expected red check.** The 8 test files are listed in `shared-manifest.json`, so on the tests commit the guard's two cases in `scripts/shared-manifest-lib.test.ts` fail (2 failed, 2642 passed) and `--check` names exactly the 8 paths. `--write` needs the changed files committed in all three repositories first; the manifest commit that follows turns the branch green. No waiver, no hand-edited hash.
+
+### Follow-ups
+
+- The models glob is still `pending`. `--compare` notes that all 565 paths are now identical; listing them means removing the entry by hand and running `--write`. A regeneration in one repository would then fail the guard until it is copied to the other two, which is the point, but it is a decision of its own. Until then a regeneration here alone goes unnoticed.
+- One real `npm run mp:generate:models` run, copied to all three, would bring the models and the schema reference up to date together.
+- The JSDoc examples in `src/lib/providers/ministry-platform/helper.ts` import `ContactLogSchema` from the models barrel, which exports no `Schema` file. Comment only.
