@@ -102,6 +102,29 @@ describe("getUserAuthorization", () => {
     expect(getUserGuid).toHaveBeenCalledExactlyOnceWith(session);
   });
 
+  it("ignores a client-supplied GUID and answers for the session's own user (F4)", async () => {
+    const getUserProfile = vi.fn().mockResolvedValue({ userGroupIds: [45] });
+    vi.mocked(UserService.getInstance).mockResolvedValue({ getUserProfile } as never);
+    vi.mocked(getAccessibleFeatures).mockReturnValue(["dashboard"]);
+
+    // As a hostile client would call the endpoint: with an argument it does not declare.
+    const asHostileClient = getUserAuthorization as unknown as (...args: unknown[]) => Promise<unknown>;
+    await asHostileClient("99999999-9999-9999-9999-999999999999");
+
+    expect(getUserProfile).toHaveBeenCalledExactlyOnceWith("abc-123");
+  });
+
+  it("returns exactly the fields the user context's empty value covers", async () => {
+    vi.mocked(getAccessibleFeatures).mockReturnValue(["dashboard"]);
+    const { EMPTY_USER_AUTHORIZATION_EXTRAS } = await import("@/app.config");
+
+    const result = await getUserAuthorization();
+
+    expect(Object.keys(result).sort()).toEqual(
+      ["accessibleFeatures", "isSuperAdmin", ...Object.keys(EMPTY_USER_AUTHORIZATION_EXTRAS)].sort()
+    );
+  });
+
   it("rejects, touching nothing, when requireSession rejects", async () => {
     vi.mocked(requireSession).mockRejectedValue(new Error("Unauthorized"));
 
@@ -192,9 +215,17 @@ describe("getCurrentUserProfile (CurrentUserProfile DTO, upstream 0670531)", () 
     const getUserProfile = vi.fn().mockResolvedValue(serverProfile);
     vi.mocked(UserService.getInstance).mockResolvedValue({ getUserProfile } as never);
 
-    await getCurrentUserProfile("99999999-9999-9999-9999-999999999999");
+    // The action declares no parameter, but a Server Action is a POST endpoint
+    // and a hostile client can send any arguments it likes. Call it that way.
+    const asHostileClient = getCurrentUserProfile as unknown as (...args: unknown[]) => Promise<unknown>;
+    await asHostileClient("99999999-9999-9999-9999-999999999999");
 
     expect(getUserProfile).toHaveBeenCalledExactlyOnceWith("ab12cd34-ef56-7890-abcd-ef1234567890");
+  });
+
+  it("declares no parameter, so a caller cannot pass a GUID by mistake", () => {
+    expect(getCurrentUserProfile).toHaveLength(0);
+    expect(getUserAuthorization).toHaveLength(0);
   });
 
   it("reads the GUID from the session requireSession resolved", async () => {

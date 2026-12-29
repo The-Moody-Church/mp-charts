@@ -19,7 +19,9 @@ interface CachedProfile {
  * F12: the TTL is intentionally short (2 min) because this profile drives
  * requireFeatureAccess — a longer cache means out-of-band MP group revocations
  * take that long to take effect. 2 min still collapses the bursts of auth checks
- * within a single request/navigation while keeping revocation lag small.
+ * within a single request/navigation while keeping revocation lag small. It is
+ * code, not a per-app setting: how long a removed group keeps working should
+ * not differ between apps. src/services/userService.ttl.test.ts pins it.
  */
 export class UserService {
   private static instance: UserService;
@@ -57,11 +59,10 @@ export class UserService {
    * - User ID, GUID, Contact ID
    * - Contact details (First Name, Nickname, Last Name)
    * - Email Address, Mobile Phone, Profile Image GUID
-   * - Roles (from dp_User_Roles)
    * - User Groups with IDs (from dp_User_User_Groups)
    *
    * @param id - The User GUID to search for
-   * @returns The user profile with roles and groups, or undefined if not found
+   * @returns The user profile with its groups, or undefined if not found
    */
   public async getUserProfile(id: string): Promise<MPUserProfile | undefined> {
     const validGuid = sanitizeGuid(id);
@@ -84,6 +85,8 @@ export class UserService {
       return undefined;
     }
 
+    // Groups only. There is no dp_User_Roles read: nothing uses MP roles, and
+    // every access decision is made from `userGroupIds`.
     const groupsRecords = await this.mp!.getTableRecords<{ User_Group_ID: number; User_Group_Name: string }>({
       table: "dp_User_User_Groups",
       filter: `User_ID = ${sanitizeIds([profile.User_ID])}`,

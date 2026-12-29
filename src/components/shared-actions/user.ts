@@ -24,8 +24,9 @@ export interface ComplianceToolMeta {
  *
  * SECURITY (F4): the user GUID is derived from the authenticated session, never
  * from a client argument. Accepting a client-supplied GUID here let any logged-in
- * user read another user's PII (and probe who is a super-admin). The legacy
- * parameter is retained for call-site compatibility but is intentionally ignored.
+ * user read another user's PII (and probe who is a super-admin). The action takes
+ * no parameter, so a caller that still passes a GUID does not type-check; a
+ * hostile client can send arguments anyway, and nothing here reads them.
  *
  * Returns the `CurrentUserProfile` DTO, built field by field (upstream MPNext
  * 0670531, adapted): only what the header and user menu render. The MP row's
@@ -33,7 +34,7 @@ export interface ComplianceToolMeta {
  * the exact key set.
  * @returns The current user's display profile, or undefined when MP has no dp_Users row
  */
-export async function getCurrentUserProfile(_requestedId?: string): Promise<CurrentUserProfile | undefined> {
+export async function getCurrentUserProfile(): Promise<CurrentUserProfile | undefined> {
   const session = await requireSession();
   const id = getUserGuid(session);
   if (!id) return undefined;
@@ -46,8 +47,12 @@ export async function getCurrentUserProfile(_requestedId?: string): Promise<Curr
  * Returns the list of features accessible to the current user,
  * along with whether they are a super-admin.
  * Called by UserProvider at login to populate client-side authorization context.
+ *
+ * UserProvider (src/contexts/user-context.tsx) serves every field returned here
+ * as is. A field added beyond `accessibleFeatures` and `isSuperAdmin` needs its
+ * empty value in EMPTY_USER_AUTHORIZATION_EXTRAS (src/app.config.ts).
  */
-export async function getUserAuthorization(_requestedId?: string): Promise<{
+export async function getUserAuthorization(): Promise<{
   accessibleFeatures: Feature[];
   isSuperAdmin: boolean;
   journeyTools: JourneyToolMeta[];
