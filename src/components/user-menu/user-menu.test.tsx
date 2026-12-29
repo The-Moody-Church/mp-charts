@@ -75,31 +75,6 @@ async function captureUnhandledRejections(run: () => Promise<void>): Promise<unk
   }
 }
 
-/**
- * As `captureUnhandledRejections`, but keeps the promise each rejection was
- * reported for as well as its reason.
- */
-async function captureUnhandledRejectionEvents(
-  run: () => Promise<void>
-): Promise<Array<{ reason: unknown; promise: Promise<unknown> }>> {
-  const captured: Array<{ reason: unknown; promise: Promise<unknown> }> = [];
-  const priorListeners = process.listeners("unhandledRejection");
-  process.removeAllListeners("unhandledRejection");
-  process.on("unhandledRejection", (reason, promise) => captured.push({ reason, promise }));
-
-  try {
-    await run();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    return captured;
-  } finally {
-    process.removeAllListeners("unhandledRejection");
-    for (const listener of priorListeners) {
-      process.on("unhandledRejection", listener as NodeJS.UnhandledRejectionListener);
-    }
-  }
-}
-
 const profile: CurrentUserProfile = {
   First_Name: "Samuel",
   Nickname: "Sam",
@@ -262,6 +237,12 @@ describe("UserMenu", () => {
   // The server action rejects when it cannot finish (see actions.ts: a missing
   // or unusable URL setting, after the local session is already cleared). The
   // menu has no way to show that, so it must at least not hide it.
+  //
+  // This also fails when the menu calls the action without awaiting it. `vi.fn`
+  // observes every promise it returns (for `mock.settledResults`), so the
+  // action's own promise never counts as unhandled here: the failure is
+  // reported only when the click handler chained on that promise, which an
+  // `await` does.
   it("does not swallow a failed sign-out", async () => {
     const failure = new Error("sign-out failed");
     mockHandleSignOut.mockRejectedValue(failure);
@@ -275,29 +256,6 @@ describe("UserMenu", () => {
 
     expect(escaped).toEqual([failure]);
     expect(alertSpy).not.toHaveBeenCalled();
-  });
-
-  it("awaits the server action, so a failed sign-out rejects the click handler itself", async () => {
-    const failure = new Error("sign-out failed");
-    let actionPromise: Promise<void> | undefined;
-    mockHandleSignOut.mockImplementation(() => {
-      actionPromise = Promise.reject(failure);
-      return actionPromise;
-    });
-
-    const events = await captureUnhandledRejectionEvents(async () => {
-      const menu = await openMenu();
-      fireEvent.click(menu.getByRole("menuitem", { name: /sign out/i }));
-
-      await waitFor(() => expect(mockHandleSignOut).toHaveBeenCalledTimes(1));
-    });
-
-    // The failure belongs to the click handler's promise, because the handler
-    // awaited the action. A handler that fired the action and returned would
-    // resolve at once and leave the failure on a promise nobody holds.
-    expect(events.map((event) => event.reason)).toEqual([failure]);
-    expect(actionPromise).toBeInstanceOf(Promise);
-    expect(events[0].promise).not.toBe(actionPromise);
   });
 
   describe("identity header fallbacks", () => {
