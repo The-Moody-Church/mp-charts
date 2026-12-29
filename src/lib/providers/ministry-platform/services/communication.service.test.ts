@@ -3,8 +3,8 @@ import { CommunicationService } from './communication.service';
 import type { CommunicationInfo, MessageInfo } from '../types';
 
 /**
- * Covers the #220 fix: `CommunicationType` now mirrors MP's real enum, and an
- * `'SMS'` send must carry `TextPhoneNumberId`.
+ * Covers the `CommunicationType` fix: the type now mirrors MP's real enum, and
+ * an `'SMS'` send must carry `TextPhoneNumberId`.
  *
  * The rejection tests are mutation traps — each asserts that **no MP call was
  * made**, not merely that an error came back. Asserting on the message alone
@@ -41,11 +41,20 @@ const EMAIL: CommunicationInfo = {
 /** `dp_SMS_Numbers.SMS_Number_ID` — this tenant's single active number. */
 const SMS_NUMBER_ID = 1;
 
-const SMS: CommunicationInfo = {
+/**
+ * `SMS` below without its `TextPhoneNumberId` key: the payload the type forbids
+ * and the guard must refuse. Built first, so no test has to destructure a key
+ * away into a binding it never reads.
+ */
+const SMS_WITHOUT_NUMBER = {
   ...EMAIL,
   CommunicationType: 'SMS',
   Subject: 'Reminder',
   Body: 'Your visit is tomorrow.',
+} as const;
+
+const SMS: CommunicationInfo = {
+  ...SMS_WITHOUT_NUMBER,
   TextPhoneNumberId: SMS_NUMBER_ID,
 };
 
@@ -109,12 +118,10 @@ describe('CommunicationService', () => {
     });
   });
 
-  describe('createCommunication — payloads MP would 500 on (#220)', () => {
+  describe('createCommunication — payloads MP would 500 on', () => {
     it('refuses SMS with no TextPhoneNumberId, and calls nothing', async () => {
-      const { TextPhoneNumberId: _omitted, ...noNumber } = SMS;
-
       await expect(
-        createService().createCommunication(noNumber as CommunicationInfo),
+        createService().createCommunication(SMS_WITHOUT_NUMBER as CommunicationInfo),
       ).rejects.toThrow(/TextPhoneNumberId/);
 
       expectNoMpCall();
@@ -122,11 +129,10 @@ describe('CommunicationService', () => {
 
     it('refuses SMS with no TextPhoneNumberId on the attachments path too', async () => {
       // The guard must sit above the attachments branch, not inside one arm.
-      const { TextPhoneNumberId: _omitted, ...noNumber } = SMS;
       const file = new File(['x'], 'x.pdf', { type: 'application/pdf' });
 
       await expect(
-        createService().createCommunication(noNumber as CommunicationInfo, [file]),
+        createService().createCommunication(SMS_WITHOUT_NUMBER as CommunicationInfo, [file]),
       ).rejects.toThrow(/TextPhoneNumberId/);
 
       expectNoMpCall();
@@ -212,7 +218,7 @@ describe('CommunicationService', () => {
  * `verify` CI job) is what checks them: each `@ts-expect-error` fails the build
  * if the type ever stops rejecting the payload beneath it.
  */
-describe('CommunicationInfo — type-level contract (#220)', () => {
+describe('CommunicationInfo — type-level contract', () => {
   it('rejects the invented values and demands a number for SMS', () => {
     const invalidType: CommunicationInfo = {
       ...EMAIL,

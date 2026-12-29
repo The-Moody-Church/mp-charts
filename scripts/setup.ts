@@ -74,9 +74,9 @@ const MODELS_PATH = path.join(
 );
 const NEXT_BUILD_PATH = path.join(PROJECT_ROOT, '.next');
 
-// Node 24 LTS — matches .nvmrc, the Dockerfile base images, and `engines` in
-// package.json. A clean major boundary, so the major-only comparison in
-// getNodeVersion() is sufficient (the old floor of "20.9" never was).
+// Node 24 LTS: the major of the Dockerfile base images and of the Node that CI
+// sets up (scripts/node-base-image.test.ts keeps those two the same). A clean
+// major boundary, so the major-only comparison in getNodeVersion() is enough.
 const REQUIRED_NODE_VERSION = 24;
 
 // Patterns to detect if this is a clone of the MPNext template repository

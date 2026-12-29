@@ -32,6 +32,8 @@ describe("next.config.ts security settings", () => {
       "Cross-Origin-Opener-Policy": "same-origin",
       "Cross-Origin-Resource-Policy": "same-origin",
       "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+      "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+      "X-DNS-Prefetch-Control": "on",
     });
     // The CSP is per-request (it carries a nonce), so it lives in src/proxy.ts.
     const keys = Object.keys(headers).map((k) => k.toLowerCase());

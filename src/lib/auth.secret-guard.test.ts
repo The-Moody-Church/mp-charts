@@ -182,7 +182,7 @@ describe("auth-critical URLs at module load", () => {
 
   it("refuses an http BETTER_AUTH_URL on a real host, in production", async () => {
     await expect(
-      importAuthWith({ NODE_ENV: "production", BETTER_AUTH_URL: "http://mptools.example.org" }),
+      importAuthWith({ NODE_ENV: "production", BETTER_AUTH_URL: "http://app.example.org" }),
     ).rejects.toThrow(/BETTER_AUTH_URL must use https:\/\//);
   });
 

@@ -1,0 +1,15 @@
+{
+  "about": "This app's own settings for eslint.config.mjs and vitest.config.ts. Those two files are the same bytes in every app that shares this stack, so whatever differs between apps is data here, and nothing else belongs here. Every key under eslint and vitest is required; false, [] or null means none. The reason for each value is under notes.",
+  "eslint": {
+    "underscoreMarksUnused": true,
+    "infoLogFiles": []
+  },
+  "vitest": {
+    "coverageThresholds": { "statements": 59, "branches": 50, "functions": 50, "lines": 60 }
+  },
+  "notes": {
+    "eslint.underscoreMarksUnused": "A leading underscore marks a variable, an argument or a caught error as unused on purpose, and @typescript-eslint/no-unused-vars says nothing about it.",
+    "eslint.infoLogFiles": "Files that may call console.info, beyond the lifecycle files eslint.config.mjs already names. None here.",
+    "vitest.coverageThresholds": "Floors at the measured totals (2026-11-17 after #304-#306 and the audit-gate merge: 59.44 / 50.32 / 50.60 / 60.66), so `npm run test:coverage` fails if coverage drops. Raise them as tests land."
+  }
+}

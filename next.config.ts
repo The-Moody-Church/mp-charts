@@ -10,7 +10,7 @@ const nextConfig: NextConfig = {
   // excluded from the proxy, so it was unauthenticated, and it was the only
   // runtime path into Next's vendored picomatch (GHSA-fc5q-39xc-vjpf).
   images: { unoptimized: true },
-  // N14: `next dev` logs Server Function arguments by default (pastoral notes,
+  // N14: `next dev` logs Server Function arguments by default (free-text notes,
   // search terms), and dev points at production MP. Off everywhere.
   logging: { serverFunctions: false },
   experimental: {
@@ -34,8 +34,11 @@ const nextConfig: NextConfig = {
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           { key: 'X-DNS-Prefetch-Control', value: 'on' },
-          // F14: isolate our browsing context and same-origin resources.
-          // COEP is intentionally left unset to avoid breaking cross-origin MP file embeds.
+          // F14: isolate our browsing context and same-origin resources. COOP
+          // costs nothing here: every link and window opened in a new tab sets
+          // `noopener`, and sign-in and sign-out are full-page redirects (no
+          // popup, no `window.opener`). COEP is intentionally left unset to
+          // avoid breaking cross-origin MP file embeds.
           { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
           { key: 'Cross-Origin-Resource-Policy', value: 'same-origin' },
           {
