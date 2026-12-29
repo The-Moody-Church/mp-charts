@@ -94,6 +94,14 @@
     {
       "glob": "src/components/contact-lookup-details/actions.test.ts",
       "reason": "Tests the per-app 'use server' file beside it."
+    },
+    {
+      "glob": "tooling.app.json",
+      "reason": "Per-app by design: this app's own values for the shared eslint.config.mjs and vitest.config.ts (coverage floors, extra info-log files, unused-variable convention)."
+    },
+    {
+      "glob": "src/__tests__/per-app-test-data.ts",
+      "reason": "Per-app by design: each app's own values for the tests it shares (its session-guard ignore marks, its extra root build-only files)."
     }
   ],
   "pending": [
