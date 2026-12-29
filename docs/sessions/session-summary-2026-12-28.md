@@ -59,7 +59,7 @@ Before the write, `--compare` reported the two per-app files as same-path files 
 - `src/components/ui/dialog.tsx`: one class list differs in one app; a visible change there, so it is a PR of its own.
 - `src/lib/providers/ministry-platform/models/**`: generated; 544 of 571 paths are already identical.
 
-## Stage 1 batch 4: one generated-models snapshot, and tests for the gaps found by mutation — PR OPEN (#360)
+## Stage 1 batch 4: one generated-models snapshot, and tests for the gaps found by mutation — COMPLETED (#360, merged 2026-12-29)
 
 Branch `chore/stage1-models-and-test-gaps`, two parts as separate commits, then review fixes as further commits. Nothing that ships changes behaviour. mp-senior-care and event-manager take the same bytes in their own PRs.
 

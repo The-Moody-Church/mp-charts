@@ -110,10 +110,6 @@
       "reason": "tooling: a UI primitive whose copies differ by one class list; settled in the tooling batch."
     },
     {
-      "glob": "src/lib/providers/ministry-platform/models/**",
-      "reason": "tooling: generated models. The generator writes a timestamp, so the three only ever match by copying one snapshot; they stay one pending glob until that copy is made."
-    },
-    {
       "glob": "src/contexts/user-context.test.tsx",
       "reason": "authorization: test of a file in the authorization settlement; converges with it."
     },

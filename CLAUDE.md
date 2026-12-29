@@ -99,8 +99,9 @@ Rule and reasons: the header of `scripts/shared-manifest-lib.mjs`.
   family that will converge it (`comments`, `tests`, `tooling`, `authorization`, `services and shell`,
   `auth and proxy`), and a test file belongs to the family of the code it tests unless that code is shared or differs
   only in comments. Neither is hash-checked. A pending path named without a wildcard is listed by the next `--write`
-  once it is identical in all three; the generated `models/` directory is one pending glob, because the generator
-  writes a timestamp and the three only match by copying. A path that is listed and also matches an exempt or pending
+  once it is identical in all three. The generated `models/` directory was one pending glob until Stage 1 batch 4
+  (2026-12-29); its files are now listed like any other, because the generator writes a timestamp and the three only
+  match by copying one snapshot. A path that is listed and also matches an exempt or pending
   entry fails the test, so **to move a listed path to `pending` or `exempt`, add the entry and delete the path's
   `files` line in the same commit**; `--write` must then say "already up to date".
 - **Hotfix in one repo**: add `{ path, sha256, reason, pr, expires }` to that repo's `shared-drift.json` (normally
@@ -131,9 +132,7 @@ Rule and reasons: the header of `scripts/shared-manifest-lib.mjs`.
     ignore attribute's name. A later family's per-app test values are added here as exports, not in a new file.
 
   To change a value, edit this repo's per-app file only. To change a rule, a test or what a key means, change the
-  shared file in all three. Both files are per-app by design and are on no manifest list yet: their `exempt`
-  entries are added when the manifest is regenerated after batch 3, and until then `--compare` reports them as
-  same-path files on no list. This copy of each is public like everything else here.
+  shared file in all three. Both files are per-app by design and have `exempt` entries in the manifest. This copy of each is public like everything else here.
 
 ## Architecture
 
@@ -218,7 +217,7 @@ Feature visibility in the home page and sidebar is controlled by RBAC (feature-t
 
 ## Key Development Practices
 
-1. **Never manually edit generated files** - regenerate types using `npm run mp:generate:models`
+1. **Never manually edit generated files** - regenerate types using `npm run mp:generate:models`. The models directory is a listed shared snapshot (see "Shared-file guard"): a regeneration here alone fails the guard test, so take the same generated files in all three repositories and regenerate the manifest
 2. **Report file changes** - after completing work, always report in chat which files were **created**, **modified**, or **removed**
 
 ## Timezone Handling — Ministry Platform Dates
